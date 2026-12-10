@@ -76,11 +76,12 @@ export function InternshipPanel({ participantId, stageId }: { participantId: str
 
   const d = query.data;
   const selectedStage = d.stages.find((stage) => stage.id === stageId) ?? d.currentStage ?? d.stages[0] ?? null;
-  const documents = d.otherDocuments;
+  const documents = selectedStage ? selectedStage.documents : d.otherDocuments;
+  const documentsAccepted = documents.filter((document) => document.electronicStatus === "accepted").length;
   const emptyText =
     d.status === "notStarted"
       ? "Практика ещё не началась — документы появятся после её начала."
-      : "Для этой практики документы не назначены.";
+      : "Для этого этапа документы не назначены.";
 
   return (
     <div className="flex flex-col gap-5">
@@ -135,10 +136,10 @@ export function InternshipPanel({ participantId, stageId }: { participantId: str
         <div className="card-header">
           <div>
             <h2 className="section-title">Документы</h2>
-            <p className="section-subtitle">{selectedStage ? `${d.practiceCode}.${selectedStage.order}: сроки сдачи, статусы и действия по документам` : "Сроки сдачи, статусы и действия по документам практики"}</p>
+            <p className="section-subtitle">{selectedStage ? `${d.practiceCode}.${String(selectedStage.order).padStart(2, "0")} · ${selectedStage.name}: сроки сдачи, статусы и действия по документам` : "Сроки сдачи, статусы и действия по документам практики"}</p>
           </div>
           <div className="text-[12px] text-muted">
-            Принято {d.documentsAccepted} из {d.documentsTotal}
+            Принято {documentsAccepted} из {documents.length}
           </div>
         </div>
 

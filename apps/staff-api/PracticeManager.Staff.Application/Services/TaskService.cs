@@ -44,7 +44,9 @@ public sealed class TaskService : ITaskService
         var query = Scoped().AsNoTracking().AsQueryable();
         if (filters.TryGetValue("participantId", out var participant) && Guid.TryParse(participant, out var pid)) query = query.Where(t => t.ParticipantId == pid);
         if (filters.TryGetValue("practiceId", out var practice) && Guid.TryParse(practice, out var prid)) query = query.Where(t => t.PracticeId == prid);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) query = query.Where(t => t.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<TaskStatus>(status, ignoreCase: true, out var parsedStatus))
+            query = query.Where(t => t.Status == parsedStatus);
         if (filters.TryGetValue("teacherId", out var teacher) && Guid.TryParse(teacher, out var tid) && _user.IsAdmin) query = query.Where(t => _db.Practices.Any(p => p.Id == t.PracticeId && p.TeacherId == tid));
         if (filters.TryGetValue("overdue", out var overdue) && bool.TryParse(overdue, out var isOverdue))
         {
@@ -83,6 +85,8 @@ public sealed class TaskService : ITaskService
         task.IsGroup = false;
         Validate(task);
         _db.Tasks.Add(task);
+        await NotifyParticipantsAsync([participant.Id], "Новое задание",
+            $"Преподаватель назначил задание: {task.Title}", cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return task;
     }
@@ -112,6 +116,8 @@ public sealed class TaskService : ITaskService
             tasks.Add(task);
         }
         _db.Tasks.AddRange(tasks);
+        await NotifyParticipantsAsync(participantIds, "Новое задание",
+            $"Преподаватель назначил задание: {tasks[0].Title}", cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return new { groupTaskId = groupId, count = tasks.Count, tasks };
     }
@@ -125,6 +131,9 @@ public sealed class TaskService : ITaskService
             JsonMapper.Apply(body, item, "Id", "ParticipantId", "PracticeId", "GroupTaskId", "IsGroup", "Status", "CreatedAt", "ReviewedAt", "ReviewedByUserId");
             Validate(item);
         }
+        var participantIds = related.Where(t => t.ParticipantId != null).Select(t => t.ParticipantId!.Value).ToList();
+        await NotifyParticipantsAsync(participantIds, "Задание обновлено",
+            $"Преподаватель обновил задание: {task.Title}", cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return task.GroupTaskId is { } groupId
             ? new { groupTaskId = groupId, count = related.Count, tasks = related }
@@ -146,6 +155,10 @@ public sealed class TaskService : ITaskService
             item.ReviewedAt = now;
             item.ReviewedByUserId = _user.UserId;
         }
+        await NotifyParticipantsAsync(related.Where(t => t.ParticipantId != null).Select(t => t.ParticipantId!.Value),
+            value == ReviewDecision.accept ? "Задание принято" : "Задание возвращено",
+            comment?.Trim() ?? (value == ReviewDecision.accept ? "Преподаватель принял задание." : "Преподаватель вернул задание на доработку."),
+            cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
         return new { task.Id, status = task.Status, statusLabel = StatusLabels.Get(task.Status), updated = related.Count };
     }
@@ -164,6 +177,22 @@ public sealed class TaskService : ITaskService
         => task.GroupTaskId is { } groupId
             ? await Scoped().Where(t => t.GroupTaskId == groupId).ToListAsync(ct)
             : [task];
+
+    private async Task NotifyParticipantsAsync(IEnumerable<Guid> participantIds, string title, string message, CancellationToken ct)
+    {
+        var ids = participantIds.Distinct().ToArray();
+        if (ids.Length == 0) return;
+        var studentIds = await (from p in _db.PracticeParticipants
+                                join s in _db.Students on p.StudentId equals s.Id
+                                where ids.Contains(p.Id)
+                                select s.Id).Distinct().ToListAsync(ct);
+        foreach (var studentId in studentIds)
+            _db.Notifications.Add(new Notification
+            {
+                Id = Guid.NewGuid(), StudentId = studentId, Title = title, Message = message,
+                Link = "/tasks", CreatedAt = _clock.GetUtcNow()
+            });
+    }
 
     private static void Validate(PracticeTask task)
     {

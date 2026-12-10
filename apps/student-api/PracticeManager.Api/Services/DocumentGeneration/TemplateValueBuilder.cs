@@ -36,7 +36,7 @@ public static class TemplateValueBuilder
             ["student_genitive_full_name"] = student.FullNameGenitive,
             ["student_group"] = group.Name,
             ["student_number"] = student.StudentNumber,
-            ["student_course"] = practice.Course.ToString(CultureInfo.InvariantCulture),
+            ["student_course"] = (practice.Course ?? 0).ToString(CultureInfo.InvariantCulture),
             ["student_phone"] = student.Phone ?? "—",
             ["student_email"] = student.Email ?? "—",
 
@@ -46,7 +46,7 @@ public static class TemplateValueBuilder
             ["practice_type"] = practice.PracticeType?.Name ?? "—",
             ["practice_name"] = practice.Name,
             ["professional_module"] = practice.ProfessionalModule,
-            ["practice_hours"] = practice.Hours.ToString(CultureInfo.InvariantCulture),
+            ["practice_hours"] = (practice.Hours ?? 0).ToString(CultureInfo.InvariantCulture),
 
             ["date_start"] = FormatDate(practice.StartDate),
             ["date_end"] = FormatDate(practice.EndDate),
@@ -98,7 +98,7 @@ public static class TemplateValueBuilder
             {
                 ["task_title"] = t.Title,
                 ["task_description"] = t.Description ?? "",
-                ["task_deadline"] = FormatDate(t.Deadline),
+                ["task_deadline"] = t.Deadline is { } deadline ? FormatDate(deadline) : "",
                 ["task_status"] = StatusLabels.Task(t.Status)
             })
             .ToList();

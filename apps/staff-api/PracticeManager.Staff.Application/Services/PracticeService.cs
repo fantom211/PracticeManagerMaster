@@ -39,10 +39,13 @@ public sealed class PracticeService : IPracticeService
     {
         var query = Scoped().AsNoTracking().AsQueryable();
         if (filters.TryGetValue("academicYear", out var year) && !string.IsNullOrWhiteSpace(year)) query = query.Where(p => p.AcademicYear == year);
-        if (filters.TryGetValue("groupId", out var group) && Guid.TryParse(group, out var gid)) query = query.Where(p => p.GroupId == gid);
+        if (filters.TryGetValue("groupId", out var group) && Guid.TryParse(group, out var gid))
+            query = query.Where(p => _db.PracticeGroups.Any(x => x.PracticeId == p.Id && x.GroupId == gid) || p.GroupId == gid);
         if (filters.TryGetValue("teacherId", out var teacher) && Guid.TryParse(teacher, out var tid)) query = query.Where(p => p.TeacherId == tid);
         if (filters.TryGetValue("practiceTypeId", out var type) && Guid.TryParse(type, out var ptid)) query = query.Where(p => p.PracticeTypeId == ptid);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) query = query.Where(p => p.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<PracticeStatus>(status, ignoreCase: true, out var parsedStatus))
+            query = query.Where(p => p.Status == parsedStatus);
         if (filters.TryGetValue("dateFrom", out var from) && DateOnly.TryParse(from, out var df)) query = query.Where(p => p.StartDate >= df);
         if (filters.TryGetValue("dateTo", out var to) && DateOnly.TryParse(to, out var dt)) query = query.Where(p => p.EndDate <= dt);
         if (!string.IsNullOrWhiteSpace(paging.Search)) query = query.Where(p => p.Name.Contains(paging.Search));
@@ -60,9 +63,15 @@ public sealed class PracticeService : IPracticeService
                                join contract in _db.Contracts on link.ContractId equals contract.Id
                                where link.PracticeId == id
                                select new { contract.Id, contract.Number, contract.Status }).ToListAsync(cancellationToken);
+        var groupIds = await _db.PracticeGroups.AsNoTracking().Where(g => g.PracticeId == id)
+            .Select(g => g.GroupId).ToListAsync(cancellationToken);
+        var groupNames = await _db.StudentGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id))
+            .Select(g => new { g.Id, g.Name }).ToListAsync(cancellationToken);
         return new
         {
             practice,
+            groupIds,
+            groupNames,
             stages,
             participantCount,
             contracts,
@@ -74,47 +83,128 @@ public sealed class PracticeService : IPracticeService
     public async Task<object> CreateAsync(JsonElement body, CancellationToken cancellationToken = default)
     {
         RequireAdmin();
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         var practice = new Practice { Id = Guid.NewGuid(), Status = PracticeStatus.draft, CreatedAt = _clock.GetUtcNow() };
-        JsonMapper.Apply(body, practice, "Id", "Status", "CreatedAt");
+        JsonMapper.Apply(body, practice, "Id", "Status", "CreatedAt", "Code", "GroupId");
         if (practice.CurriculumPracticeId == Guid.Empty) practice.CurriculumPracticeId = null;
 
-        var rowId = JsonMapper.Guid(body, "curriculumPracticeId");
+        var rowId = body.ValueKind == JsonValueKind.Object
+                    && body.TryGetProperty("curriculumPracticeId", out var curriculumValue)
+                    && curriculumValue.ValueKind == JsonValueKind.String
+                    && Guid.TryParse(curriculumValue.GetString(), out var parsedRowId)
+            ? parsedRowId
+            : Guid.Empty;
         if (rowId != Guid.Empty)
         {
             var row = await _db.CurriculumPractices.FindAsync([rowId], cancellationToken)
                       ?? throw Errors.Unprocessable("Строка учебного плана не найдена");
             var plan = await _db.CurriculumPlans.FindAsync([row.CurriculumPlanId], cancellationToken)
                        ?? throw Errors.Unprocessable("Учебный план не найден");
-            var group = await _db.StudentGroups.FindAsync([practice.GroupId], cancellationToken)
-                        ?? throw Errors.Unprocessable("Группа не найдена");
-            if (group.SpecialtyId != plan.SpecialtyId || group.AdmissionYear != plan.AdmissionYear)
-                throw Errors.Unprocessable("Группа не соответствует специальности и году набора учебного плана");
             practice.CurriculumPracticeId = row.Id;
             practice.Name = string.IsNullOrWhiteSpace(practice.Name) ? row.Name : practice.Name;
             practice.PracticeTypeId ??= row.PracticeTypeId;
-            practice.ProfessionalModule ??= await _db.ProfessionalModules.Where(m => m.Id == row.ProfessionalModuleId)
-                .Select(m => m.Code + " " + m.Name).FirstOrDefaultAsync(cancellationToken);
+            practice.ProfessionalModuleId ??= row.ProfessionalModuleId;
             practice.Course ??= row.Course;
             practice.Hours ??= row.Hours;
             if (practice.StartDate == default) practice.StartDate = row.PlannedStart ?? default;
             if (practice.EndDate == default) practice.EndDate = row.PlannedEnd ?? default;
             practice.AcademicYear ??= plan.AcademicYear;
+
+            var groupIdsForPlan = JsonMapper.GuidList(body, "groupIds");
+            foreach (var groupId in groupIdsForPlan)
+            {
+                var group = await _db.StudentGroups.FindAsync([groupId], cancellationToken)
+                            ?? throw Errors.Unprocessable("Группа не найдена");
+                if (group.SpecialtyId != plan.SpecialtyId || group.AdmissionYear != plan.AdmissionYear)
+                    throw Errors.Unprocessable("Группа не соответствует специальности и году набора учебного плана");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(practice.Name)) throw Errors.BadRequest("Укажите наименование практики");
-        if (practice.EndDate < practice.StartDate) throw Errors.Unprocessable("Дата окончания раньше даты начала");
+        if (practice.PracticeTypeId is null) throw Errors.BadRequest("Выберите вид практики");
+        var type = await _db.PracticeTypes.FindAsync([practice.PracticeTypeId.Value], cancellationToken)
+                   ?? throw Errors.Unprocessable("Вид практики не найден");
+        ProfessionalModule? module = null;
+        if (practice.ProfessionalModuleId is { } moduleId)
+            module = await _db.ProfessionalModules.FindAsync([moduleId], cancellationToken)
+                     ?? throw Errors.Unprocessable("Профессиональный модуль не найден");
+        if (module is null) throw Errors.BadRequest("Выберите профессиональный модуль");
+
+        practice.Code = PracticeCodes.Practice(type, module, practice.ProfessionalModule);
+        practice.ProfessionalModule = string.IsNullOrWhiteSpace(practice.ProfessionalModule)
+            ? module.Code
+            : practice.ProfessionalModule;
+        if (practice.EndDate < practice.StartDate)
+            throw Errors.Unprocessable("Дата окончания раньше даты начала");
         _db.Practices.Add(practice);
         await _db.SaveChangesAsync(cancellationToken);
+
+        var groupIds = JsonMapper.GuidList(body, "groupIds");
+        if (groupIds.Count > 0)
+        {
+            await ReplacePracticeGroupsCoreAsync(practice, groupIds, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        var individualStudentIds = JsonMapper.GuidList(body, "studentIds");
+        if (individualStudentIds.Count > 0)
+        {
+            var students = await _db.Students.Where(s => individualStudentIds.Contains(s.Id)).ToListAsync(cancellationToken);
+            if (students.Count != individualStudentIds.Distinct().Count())
+                throw Errors.Unprocessable("Один из студентов не найден");
+            foreach (var student in students)
+                await EnsureParticipantForStudentAsync(practice, student, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        if (body.TryGetProperty("stages", out var stagesValue) && stagesValue.ValueKind == JsonValueKind.Array)
+            foreach (var stageBody in stagesValue.EnumerateArray())
+                await CreateStageCoreAsync(practice, stageBody, cancellationToken);
+
+        await _db.SaveChangesAsync(cancellationToken);
+        await EnsureDocumentsForPracticeAsync(practice, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await GetAsync(practice.Id, cancellationToken);
     }
 
     public async Task<object> UpdateAsync(Guid id, JsonElement body, CancellationToken cancellationToken = default)
     {
         RequireAdmin();
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
         var practice = await _db.Practices.FindAsync([id], cancellationToken) ?? throw Errors.NotFound("Практика не найдена");
-        JsonMapper.Apply(body, practice, "Id", "CreatedAt", "CurriculumPracticeId");
+        var previousCode = practice.Code;
+        JsonMapper.Apply(body, practice, "Id", "CreatedAt", "CurriculumPracticeId", "Code", "GroupId");
         if (practice.EndDate < practice.StartDate) throw Errors.Unprocessable("Дата окончания раньше даты начала");
+
+        var type = practice.PracticeTypeId is { } typeId
+            ? await _db.PracticeTypes.FindAsync([typeId], cancellationToken)
+            : null;
+        if (type is null) throw Errors.BadRequest("Выберите вид практики");
+        ProfessionalModule? module = practice.ProfessionalModuleId is { } moduleId
+            ? await _db.ProfessionalModules.FindAsync([moduleId], cancellationToken)
+            : null;
+        if (module is null) throw Errors.BadRequest("Выберите профессиональный модуль");
+        practice.ProfessionalModuleId = module.Id;
+        practice.Code = PracticeCodes.Practice(type, module, practice.ProfessionalModule);
+        if (string.IsNullOrWhiteSpace(practice.ProfessionalModule))
+            practice.ProfessionalModule = module.Code;
+
+        if (body.TryGetProperty("groupIds", out var groupsValue) && groupsValue.ValueKind == JsonValueKind.Array)
+            await ReplacePracticeGroupsCoreAsync(practice, JsonMapper.GuidList(body, "groupIds"), cancellationToken);
+
+        if (!string.Equals(previousCode, practice.Code, StringComparison.Ordinal))
+        {
+            var stages = await _db.PracticeStages.Where(s => s.PracticeId == id && !s.IsArchived).ToListAsync(cancellationToken);
+            foreach (var stage in stages)
+            {
+                stage.Code = PracticeCodes.Stage(practice.Code, stage.Order);
+                stage.Name = stage.Code;
+            }
+        }
+
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
 
@@ -167,6 +257,9 @@ public sealed class PracticeService : IPracticeService
             var organization = participant.OrganizationId is { } oid
                 ? await _db.Organizations.AsNoTracking().FirstOrDefaultAsync(o => o.Id == oid, cancellationToken)
                 : null;
+            var currentStage = participant.CurrentStageId is { } stageId
+                ? await _db.PracticeStages.AsNoTracking().FirstOrDefaultAsync(s => s.Id == stageId, cancellationToken)
+                : null;
             result.Add(new
             {
                 participant.Id,
@@ -176,6 +269,8 @@ public sealed class PracticeService : IPracticeService
                 participant.ExternalSupervisorPosition,
                 participant.Status,
                 statusLabel = StatusLabels.Get(participant.Status),
+                participant.CurrentStageId,
+                currentStageName = currentStage?.Name,
                 participant.ProgressPercent,
                 documents = await DocumentCountsAsync(participant.Id, cancellationToken)
             });
@@ -190,8 +285,12 @@ public sealed class PracticeService : IPracticeService
         if (practice.Status is PracticeStatus.completed or PracticeStatus.cancelled)
             throw Errors.Conflict("Нельзя добавлять участников в завершённую или отменённую практику");
         var students = await _db.Students.Where(s => studentIds.Contains(s.Id)).ToListAsync(cancellationToken);
-        var foreign = students.Where(s => s.GroupId != practice.GroupId).Select(s => s.Id).ToList();
-        if (foreign.Count > 0) throw Errors.Unprocessable("Студенты не принадлежат группе практики", new Dictionary<string, string[]> { ["studentIds"] = foreign.Select(f => f.ToString()).ToArray() });
+        var practiceGroupIds = await _db.PracticeGroups.Where(g => g.PracticeId == practiceId)
+            .Select(g => g.GroupId).ToListAsync(cancellationToken);
+        if (practice.GroupId is { } primaryGroupId) practiceGroupIds.Add(primaryGroupId);
+        var foreign = students.Where(s => practiceGroupIds.Count > 0 && !practiceGroupIds.Contains(s.GroupId))
+            .Select(s => s.Id).ToList();
+        if (foreign.Count > 0) throw Errors.Unprocessable("Студенты не принадлежат группам практики", new Dictionary<string, string[]> { ["studentIds"] = foreign.Select(f => f.ToString()).ToArray() });
         var duplicates = await _db.PracticeParticipants.Where(p => p.PracticeId == practiceId && studentIds.Contains(p.StudentId))
             .Select(p => p.StudentId).ToListAsync(cancellationToken);
         if (duplicates.Count > 0) throw Errors.Conflict("Студенты уже добавлены: " + string.Join(", ", duplicates));
@@ -216,7 +315,7 @@ public sealed class PracticeService : IPracticeService
                 {
                     Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stage.Id, Status = StageStatus.notStarted
                 });
-            await EnsureDocumentsAsync(participant.Id, practice.PracticeTypeId, cancellationToken);
+            await EnsureDocumentsAsync(participant.Id, practice.PracticeTypeId, practiceId, cancellationToken);
         }
         await _db.SaveChangesAsync(cancellationToken);
         return await ListParticipantsAsync(practiceId, new Paging(1, 100), cancellationToken);
@@ -319,17 +418,12 @@ public sealed class PracticeService : IPracticeService
     public async Task<object> AddStageAsync(Guid practiceId, JsonElement body, CancellationToken cancellationToken = default)
     {
         RequireAdmin();
-        _ = await ScopedPracticeAsync(practiceId, cancellationToken);
-        var stage = new PracticeStage { Id = Guid.NewGuid(), PracticeId = practiceId };
-        JsonMapper.Apply(body, stage, "Id", "PracticeId");
-        if (string.IsNullOrWhiteSpace(stage.Name)) throw Errors.BadRequest("Укажите название этапа");
-        if (await _db.PracticeStages.AnyAsync(s => s.PracticeId == practiceId && s.Order == stage.Order, cancellationToken))
-            throw Errors.Conflict("Этап с таким номером уже существует");
-        _db.PracticeStages.Add(stage);
-        var participants = await _db.PracticeParticipants.Where(p => p.PracticeId == practiceId).ToListAsync(cancellationToken);
-        foreach (var participant in participants)
-            _db.ParticipantStages.Add(new ParticipantStage { Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stage.Id });
+        var practice = await ScopedPracticeAsync(practiceId, cancellationToken);
+        var stage = await CreateStageCoreAsync(practice, body, cancellationToken);
         await _db.SaveChangesAsync(cancellationToken);
+        await EnsureDocumentsForPracticeAsync(practice, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        var participants = await _db.PracticeParticipants.Where(p => p.PracticeId == practiceId).ToListAsync(cancellationToken);
         await RecalculateProgressAsync(participants.Select(p => p.Id), cancellationToken);
         return stage;
     }
@@ -337,10 +431,30 @@ public sealed class PracticeService : IPracticeService
     public async Task<object> UpdateStageAsync(Guid practiceId, Guid stageId, JsonElement body, CancellationToken cancellationToken = default)
     {
         RequireAdmin();
+        var practice = await ScopedPracticeAsync(practiceId, cancellationToken);
         var stage = await _db.PracticeStages.FirstOrDefaultAsync(s => s.Id == stageId && s.PracticeId == practiceId, cancellationToken)
                     ?? throw Errors.NotFound("Этап не найден");
-        JsonMapper.Apply(body, stage, "Id", "PracticeId");
+        var newOrder = ReadInt(body, "number") ?? ReadInt(body, "order") ?? stage.Order;
+        if (newOrder <= 0) throw Errors.BadRequest("Укажите номер этапа");
+        if (newOrder != stage.Order && await _db.PracticeStages.AnyAsync(s => s.PracticeId == practiceId && s.Order == newOrder && s.Id != stageId && !s.IsArchived, cancellationToken))
+            throw Errors.Conflict("Этап с таким номером уже существует");
+        stage.Order = newOrder;
+        JsonMapper.Apply(body, stage, "Id", "PracticeId", "Code", "Name", "Order");
+        if (stage.TeacherId is { } stageTeacherId && !await _db.Teachers.AnyAsync(t => t.Id == stageTeacherId, cancellationToken))
+            throw Errors.Unprocessable("Преподаватель не найден");
+        if (stage.PlannedStart is { } start && stage.PlannedEnd is { } end && end < start)
+            throw Errors.Unprocessable("Дата окончания этапа раньше даты начала");
+        stage.Code = PracticeCodes.Stage(practice.Code, stage.Order);
+        stage.Name = stage.Code;
+
+        if (body.TryGetProperty("groupIds", out var groups) && groups.ValueKind == JsonValueKind.Array)
+            await ReplaceStageGroupsCoreAsync(stage, practice, JsonMapper.GuidList(body, "groupIds"), cancellationToken);
+        if (body.TryGetProperty("studentIds", out var students) && students.ValueKind == JsonValueKind.Array)
+            await ReplaceStageStudentsCoreAsync(stage, practice, JsonMapper.GuidList(body, "studentIds"), cancellationToken);
+
         await _db.SaveChangesAsync(cancellationToken);
+        var participants = await _db.PracticeParticipants.Where(p => p.PracticeId == practiceId).ToListAsync(cancellationToken);
+        await RecalculateProgressAsync(participants.Select(p => p.Id), cancellationToken);
         return stage;
     }
 
@@ -355,26 +469,179 @@ public sealed class PracticeService : IPracticeService
         await RecalculateProgressAsync(participants.Select(p => p.Id), cancellationToken);
     }
 
+    public async Task<object> GetPracticeGroupsAsync(Guid practiceId, CancellationToken cancellationToken = default)
+    {
+        _ = await ScopedPracticeAsync(practiceId, cancellationToken);
+        return await (from link in _db.PracticeGroups.AsNoTracking()
+                      join studentGroup in _db.StudentGroups.AsNoTracking() on link.GroupId equals studentGroup.Id
+                      where link.PracticeId == practiceId
+                      orderby studentGroup.Name
+                      select new { studentGroup.Id, studentGroup.Name, studentGroup.AdmissionYear, studentGroup.GraduationYear })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<object> AddPracticeGroupsAsync(Guid practiceId, IReadOnlyList<Guid> groupIds, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var practice = await ScopedPracticeAsync(practiceId, cancellationToken);
+        var current = await _db.PracticeGroups.Where(g => g.PracticeId == practiceId).Select(g => g.GroupId).ToListAsync(cancellationToken);
+        await ReplacePracticeGroupsCoreAsync(practice, current.Concat(groupIds).Distinct().ToList(), cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        await EnsureDocumentsForPracticeAsync(practice, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetPracticeGroupsAsync(practiceId, cancellationToken);
+    }
+
+    public async Task RemovePracticeGroupAsync(Guid practiceId, Guid groupId, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var practice = await ScopedPracticeAsync(practiceId, cancellationToken);
+        var current = await _db.PracticeGroups.Where(g => g.PracticeId == practiceId).Select(g => g.GroupId).ToListAsync(cancellationToken);
+        if (!current.Contains(groupId)) throw Errors.NotFound("Группа не назначена на практику");
+        await ReplacePracticeGroupsCoreAsync(practice, current.Where(id => id != groupId).ToList(), cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<object> GetStageGroupsAsync(Guid stageId, CancellationToken cancellationToken = default)
+    {
+        _ = await ScopedStageAsync(stageId, cancellationToken);
+        return await (from link in _db.StageGroups.AsNoTracking()
+                      join studentGroup in _db.StudentGroups.AsNoTracking() on link.GroupId equals studentGroup.Id
+                      where link.StageId == stageId
+                      orderby studentGroup.Name
+                      select new { studentGroup.Id, studentGroup.Name, studentGroup.AdmissionYear, studentGroup.GraduationYear })
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<object> AddStageGroupsAsync(Guid stageId, IReadOnlyList<Guid> groupIds, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var (stage, practice) = await ScopedStageAsync(stageId, cancellationToken);
+        var current = await _db.StageGroups.Where(g => g.StageId == stageId).Select(g => g.GroupId).ToListAsync(cancellationToken);
+        await ReplaceStageGroupsCoreAsync(stage, practice, current.Concat(groupIds).Distinct().ToList(), cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        await EnsureDocumentsForPracticeAsync(practice, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetStageGroupsAsync(stageId, cancellationToken);
+    }
+
+    public async Task RemoveStageGroupAsync(Guid stageId, Guid groupId, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var (stage, practice) = await ScopedStageAsync(stageId, cancellationToken);
+        var current = await _db.StageGroups.Where(g => g.StageId == stageId).Select(g => g.GroupId).ToListAsync(cancellationToken);
+        if (!current.Contains(groupId)) throw Errors.NotFound("Группа не назначена на этап");
+        await ReplaceStageGroupsCoreAsync(stage, practice, current.Where(id => id != groupId).ToList(), cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<object> GetStageParticipantsAsync(Guid stageId, CancellationToken cancellationToken = default)
+    {
+        _ = await ScopedStageAsync(stageId, cancellationToken);
+        return await (from progress in _db.ParticipantStages.AsNoTracking()
+                      join participant in _db.PracticeParticipants.AsNoTracking() on progress.ParticipantId equals participant.Id
+                      join student in _db.Students.AsNoTracking() on participant.StudentId equals student.Id
+                      where progress.StageId == stageId
+                      orderby student.LastName, student.FirstName
+                      select new
+                      {
+                          participantId = participant.Id,
+                          studentId = student.Id,
+                          fullName = student.FullName,
+                          groupId = student.GroupId,
+                          progress.AssignedGroupId,
+                          progress.Status
+                      }).ToListAsync(cancellationToken);
+    }
+
+    public async Task<object> AddStageParticipantsAsync(Guid stageId, IReadOnlyList<Guid> participantIds, IReadOnlyList<Guid> studentIds, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var (stage, practice) = await ScopedStageAsync(stageId, cancellationToken);
+        var participants = await _db.PracticeParticipants
+            .Where(p => p.PracticeId == practice.Id && participantIds.Contains(p.Id)).ToListAsync(cancellationToken);
+        var students = await _db.Students.Where(s => studentIds.Contains(s.Id)).ToListAsync(cancellationToken);
+        var practiceGroupIds = await _db.PracticeGroups.Where(g => g.PracticeId == practice.Id)
+            .Select(g => g.GroupId).ToListAsync(cancellationToken);
+        if (practice.GroupId is { } primary && !practiceGroupIds.Contains(primary)) practiceGroupIds.Add(primary);
+        var existingStudentIds = await _db.PracticeParticipants.Where(p => p.PracticeId == practice.Id)
+            .Select(p => p.StudentId).ToListAsync(cancellationToken);
+        if (students.Any(s => !practiceGroupIds.Contains(s.GroupId) && !existingStudentIds.Contains(s.Id)))
+            throw Errors.Unprocessable("Студент не входит в группы практики");
+        foreach (var student in students)
+            participants.Add(await EnsureParticipantForStudentAsync(practice, student, cancellationToken));
+        foreach (var participant in participants.DistinctBy(p => p.Id))
+        {
+            var exists = await _db.ParticipantStages.AnyAsync(s => s.StageId == stageId && s.ParticipantId == participant.Id, cancellationToken);
+            if (!exists)
+                _db.ParticipantStages.Add(new ParticipantStage
+                {
+                    Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stageId, AssignedGroupId = null
+                });
+        }
+        await _db.SaveChangesAsync(cancellationToken);
+        await EnsureDocumentsForPracticeAsync(practice, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetStageParticipantsAsync(stageId, cancellationToken);
+    }
+
+    public async Task RemoveStageParticipantAsync(Guid stageId, Guid participantId, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var (stage, _) = await ScopedStageAsync(stageId, cancellationToken);
+        var row = await _db.ParticipantStages.FirstOrDefaultAsync(s => s.StageId == stageId && s.ParticipantId == participantId, cancellationToken)
+                  ?? throw Errors.NotFound("Студент не назначен на этап");
+        if (await _db.Documents.AnyAsync(d => d.ParticipantId == participantId && d.PracticeStageId == stageId && d.CurrentVersionId != null, cancellationToken))
+            throw Errors.Conflict("Нельзя снять студента с этапа: есть загруженные документы");
+        _db.ParticipantStages.Remove(row);
+        await _db.SaveChangesAsync(cancellationToken);
+        await RecalculateProgressAsync([participantId], cancellationToken);
+    }
+
     public async Task<object> SetParticipantStageAsync(Guid participantId, Guid stageId, string status, CancellationToken cancellationToken = default)
     {
         var participant = await ScopedParticipantAsync(participantId, cancellationToken);
         if (!Enum.TryParse<StageStatus>(status, true, out var target)) throw Errors.BadRequest("Недопустимый статус этапа");
         var participantStage = await _db.ParticipantStages.FirstOrDefaultAsync(s => s.ParticipantId == participantId && s.StageId == stageId, cancellationToken)
                                ?? throw Errors.NotFound("Этап участника не найден");
+        var planStage = await _db.PracticeStages.AsNoTracking().FirstOrDefaultAsync(s => s.Id == stageId, cancellationToken)
+                        ?? throw Errors.NotFound("Этап практики не найден");
         participantStage.Status = target;
         participantStage.CompletedAt = target == StageStatus.completed ? _clock.GetUtcNow() : null;
+        if (target == StageStatus.completed)
+            participantStage.CompletedHours = planStage.PlannedHours ?? participantStage.CompletedHours;
+        else if (target == StageStatus.notStarted)
+            participantStage.CompletedHours = 0;
+        else if (participantStage.CompletedHours == 0 && planStage.PlannedHours is { } hours)
+            participantStage.CompletedHours = hours / 2;
 
         var all = await (from ps in _db.ParticipantStages
                           join s in _db.PracticeStages.Where(s => !s.IsArchived) on ps.StageId equals s.Id
                          where ps.ParticipantId == participantId
                          orderby s.Order
                          select new { ps, s.Id }).ToListAsync(cancellationToken);
-        var next = target == StageStatus.completed
-            ? all.FirstOrDefault(x => x.ps.Status != StageStatus.completed)?.Id
-            : all.FirstOrDefault()?.Id;
-        participant.CurrentStageId = next ?? participant.CurrentStageId;
-        if (next is null && all.All(x => x.ps.Status == StageStatus.completed)) participant.Status = ParticipantStatus.completed;
-        else if (participant.Status == ParticipantStatus.assigned) participant.Status = ParticipantStatus.inProgress;
+        if (target == StageStatus.inProgress)
+        {
+            participant.CurrentStageId = stageId;
+            if (participant.Status is ParticipantStatus.assigned or ParticipantStatus.notStarted)
+                participant.Status = ParticipantStatus.inProgress;
+        }
+        else if (target == StageStatus.completed)
+        {
+            var next = all.Where(x => x.Id != stageId && x.ps.Status != StageStatus.completed)
+                .Select(x => (Guid?)x.Id).FirstOrDefault();
+            participant.CurrentStageId = next ?? participant.CurrentStageId;
+            if (next is null && all.All(x => x.ps.Status == StageStatus.completed))
+                participant.Status = ParticipantStatus.completed;
+            else if (participant.Status is ParticipantStatus.assigned or ParticipantStatus.notStarted)
+                participant.Status = ParticipantStatus.inProgress;
+        }
+        else if (participant.CurrentStageId == stageId)
+        {
+            participant.CurrentStageId = all.FirstOrDefault(x => x.ps.Status == StageStatus.inProgress)?.Id;
+        }
+        if (target != StageStatus.completed && participant.Status == ParticipantStatus.completed)
+            participant.Status = ParticipantStatus.inProgress;
 
         if (target == StageStatus.completed)
         {
@@ -384,6 +651,17 @@ public sealed class PracticeService : IPracticeService
                 {
                     Id = Guid.NewGuid(), StudentId = student.Id, Title = "Этап практики завершён",
                     Message = "Преподаватель отметил завершение этапа практики.", Link = $"/participants/{participantId}",
+                    CreatedAt = _clock.GetUtcNow()
+                });
+        }
+        else if (target == StageStatus.inProgress)
+        {
+            var student = await _db.Students.FindAsync([participant.StudentId], cancellationToken);
+            if (student is not null)
+                _db.Notifications.Add(new Notification
+                {
+                    Id = Guid.NewGuid(), StudentId = student.Id, Title = "Начат новый этап практики",
+                    Message = "Преподаватель отметил этап как текущий.", Link = $"/participants/{participantId}",
                     CreatedAt = _clock.GetUtcNow()
                 });
         }
@@ -464,6 +742,202 @@ public sealed class PracticeService : IPracticeService
         };
     }
 
+    private async Task<(PracticeStage Stage, Practice Practice)> ScopedStageAsync(Guid stageId, CancellationToken ct)
+    {
+        var row = await (from stage in _db.PracticeStages
+                         join practice in Scoped() on stage.PracticeId equals practice.Id
+                         where stage.Id == stageId && !stage.IsArchived
+                         select new { stage, practice }).FirstOrDefaultAsync(ct)
+                  ?? throw Errors.NotFound("Этап не найден");
+        return (row.stage, row.practice);
+    }
+
+    private async Task<PracticeStage> CreateStageCoreAsync(Practice practice, JsonElement body, CancellationToken ct)
+    {
+        var number = ReadInt(body, "number") ?? ReadInt(body, "order") ?? 0;
+        if (number <= 0) throw Errors.BadRequest("Укажите номер этапа");
+        if (await _db.PracticeStages.AnyAsync(s => s.PracticeId == practice.Id && s.Order == number && !s.IsArchived, ct))
+            throw Errors.Conflict("Этап с таким номером уже существует");
+        var stage = new PracticeStage
+        {
+            Id = Guid.NewGuid(), PracticeId = practice.Id, Order = number,
+            Code = PracticeCodes.Stage(practice.Code, number)
+        };
+        stage.Name = stage.Code;
+        JsonMapper.Apply(body, stage, "Id", "PracticeId", "Code", "Name", "Order");
+        if (stage.TeacherId is { } teacherId && !await _db.Teachers.AnyAsync(t => t.Id == teacherId, ct))
+            throw Errors.Unprocessable("Преподаватель не найден");
+        if (stage.PlannedStart is { } start && stage.PlannedEnd is { } end && end < start)
+            throw Errors.Unprocessable("Дата окончания этапа раньше даты начала");
+        _db.PracticeStages.Add(stage);
+
+        var groupIds = JsonMapper.GuidList(body, "groupIds");
+        var studentIds = JsonMapper.GuidList(body, "studentIds");
+        if (groupIds.Count > 0 || studentIds.Count > 0)
+        {
+            await ReplaceStageGroupsCoreAsync(stage, practice, groupIds, ct);
+            await ReplaceStageStudentsCoreAsync(stage, practice, studentIds, ct);
+        }
+        else
+        {
+            var participants = await _db.PracticeParticipants.Where(p => p.PracticeId == practice.Id).ToListAsync(ct);
+            foreach (var participant in participants)
+                _db.ParticipantStages.Add(new ParticipantStage
+                {
+                    Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stage.Id
+                });
+        }
+        return stage;
+    }
+
+    private async Task ReplacePracticeGroupsCoreAsync(Practice practice, IReadOnlyList<Guid> groupIds, CancellationToken ct)
+    {
+        var desired = groupIds.Distinct().ToList();
+        var groups = await _db.StudentGroups.Where(g => desired.Contains(g.Id)).ToListAsync(ct);
+        if (groups.Count != desired.Count) throw Errors.Unprocessable("Одна из групп не найдена");
+
+        var existing = await _db.PracticeGroups.Where(g => g.PracticeId == practice.Id).ToListAsync(ct);
+        var removedGroupIds = existing.Where(x => !desired.Contains(x.GroupId)).Select(x => x.GroupId).ToList();
+        foreach (var link in existing.Where(x => !desired.Contains(x.GroupId))) _db.PracticeGroups.Remove(link);
+        foreach (var groupId in desired.Where(id => existing.All(x => x.GroupId != id)))
+            _db.PracticeGroups.Add(new PracticeGroup { Id = Guid.NewGuid(), PracticeId = practice.Id, GroupId = groupId });
+        practice.GroupId = desired.FirstOrDefault() is var first && first != Guid.Empty ? first : null;
+
+        foreach (var group in groups)
+        {
+            var students = await _db.Students.Where(s => s.GroupId == group.Id).ToListAsync(ct);
+            foreach (var student in students)
+                await EnsureParticipantForStudentAsync(practice, student, ct);
+        }
+
+        foreach (var groupId in removedGroupIds)
+        {
+            var studentIds = await _db.Students.Where(s => s.GroupId == groupId).Select(s => s.Id).ToListAsync(ct);
+            var participants = await _db.PracticeParticipants
+                .Where(p => p.PracticeId == practice.Id && studentIds.Contains(p.StudentId)).ToListAsync(ct);
+            foreach (var participant in participants)
+            {
+                if (await _db.Documents.AnyAsync(d => d.ParticipantId == participant.Id && d.CurrentVersionId != null, ct)
+                    || await _db.Assessments.AnyAsync(a => a.ParticipantId == participant.Id, ct))
+                    throw Errors.Conflict("Нельзя убрать группу: у её студентов уже есть документы или аттестация");
+                _db.PracticeParticipants.Remove(participant);
+            }
+        }
+    }
+
+    private async Task ReplaceStageGroupsCoreAsync(PracticeStage stage, Practice practice, IReadOnlyList<Guid> groupIds, CancellationToken ct)
+    {
+        var desired = groupIds.Distinct().ToList();
+        var groups = await _db.StudentGroups.Where(g => desired.Contains(g.Id)).ToListAsync(ct);
+        if (groups.Count != desired.Count) throw Errors.Unprocessable("Одна из групп не найдена");
+        var practiceGroupIds = await _db.PracticeGroups.Where(g => g.PracticeId == practice.Id)
+            .Select(g => g.GroupId).ToListAsync(ct);
+        if (practice.GroupId is { } primary && !practiceGroupIds.Contains(primary)) practiceGroupIds.Add(primary);
+        if (groups.Any(g => !practiceGroupIds.Contains(g.Id)))
+            throw Errors.Unprocessable("Сначала добавьте группу в практику");
+
+        var existing = await _db.StageGroups.Where(g => g.StageId == stage.Id).ToListAsync(ct);
+        foreach (var link in existing.Where(x => !desired.Contains(x.GroupId)))
+        {
+            var studentIds = await _db.Students.Where(s => s.GroupId == link.GroupId).Select(s => s.Id).ToListAsync(ct);
+            var rows = await (from progress in _db.ParticipantStages
+                              join participant in _db.PracticeParticipants on progress.ParticipantId equals participant.Id
+                              where progress.StageId == stage.Id && progress.AssignedGroupId == link.GroupId
+                                    && studentIds.Contains(participant.StudentId)
+                              select progress).ToListAsync(ct);
+            foreach (var row in rows)
+            {
+                if (await _db.Documents.AnyAsync(d => d.ParticipantId == row.ParticipantId
+                        && d.PracticeStageId == stage.Id && d.CurrentVersionId != null, ct))
+                    throw Errors.Conflict("Нельзя убрать группу с этапа: есть загруженные документы");
+                _db.ParticipantStages.Remove(row);
+            }
+            _db.StageGroups.Remove(link);
+        }
+        foreach (var group in groups.Where(g => existing.All(x => x.GroupId != g.Id)))
+        {
+            _db.StageGroups.Add(new StageGroup { Id = Guid.NewGuid(), StageId = stage.Id, GroupId = group.Id });
+            var students = await _db.Students.Where(s => s.GroupId == group.Id).ToListAsync(ct);
+            foreach (var student in students)
+            {
+                var participant = await EnsureParticipantForStudentAsync(practice, student, ct);
+                var exists = await _db.ParticipantStages.AnyAsync(s => s.StageId == stage.Id && s.ParticipantId == participant.Id, ct)
+                             || _db.ParticipantStages.Local.Any(s => s.StageId == stage.Id && s.ParticipantId == participant.Id);
+                if (!exists)
+                    _db.ParticipantStages.Add(new ParticipantStage
+                    {
+                        Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stage.Id, AssignedGroupId = group.Id
+                    });
+            }
+        }
+    }
+
+    private async Task ReplaceStageStudentsCoreAsync(PracticeStage stage, Practice practice, IReadOnlyList<Guid> studentIds, CancellationToken ct)
+    {
+        var desired = studentIds.Distinct().ToList();
+        var students = await _db.Students.Where(s => desired.Contains(s.Id)).ToListAsync(ct);
+        if (students.Count != desired.Count) throw Errors.Unprocessable("Один из студентов не найден");
+        var practiceGroupIds = await _db.PracticeGroups.Where(g => g.PracticeId == practice.Id)
+            .Select(g => g.GroupId).ToListAsync(ct);
+        if (practice.GroupId is { } primary && !practiceGroupIds.Contains(primary)) practiceGroupIds.Add(primary);
+        var existingStudentIds = await _db.PracticeParticipants.Where(p => p.PracticeId == practice.Id)
+            .Select(p => p.StudentId).ToListAsync(ct);
+        if (students.Any(s => !practiceGroupIds.Contains(s.GroupId) && !existingStudentIds.Contains(s.Id)))
+            throw Errors.Unprocessable("Студент не входит в группы практики");
+
+        var individualRows = await (from progress in _db.ParticipantStages
+                                    join participant in _db.PracticeParticipants on progress.ParticipantId equals participant.Id
+                                    where progress.StageId == stage.Id && progress.AssignedGroupId == null
+                                    select new { progress, participant.StudentId }).ToListAsync(ct);
+        foreach (var row in individualRows.Where(x => !desired.Contains(x.StudentId)))
+        {
+            if (await _db.Documents.AnyAsync(d => d.ParticipantId == row.progress.ParticipantId
+                    && d.PracticeStageId == stage.Id && d.CurrentVersionId != null, ct))
+                throw Errors.Conflict("Нельзя снять студента с этапа: есть загруженные документы");
+            _db.ParticipantStages.Remove(row.progress);
+        }
+        foreach (var student in students)
+        {
+            var participant = await EnsureParticipantForStudentAsync(practice, student, ct);
+            var exists = await _db.ParticipantStages.AnyAsync(s => s.StageId == stage.Id && s.ParticipantId == participant.Id, ct)
+                         || _db.ParticipantStages.Local.Any(s => s.StageId == stage.Id && s.ParticipantId == participant.Id);
+            if (!exists)
+                _db.ParticipantStages.Add(new ParticipantStage
+                {
+                    Id = Guid.NewGuid(), ParticipantId = participant.Id, StageId = stage.Id, AssignedGroupId = null
+                });
+        }
+    }
+
+    private async Task<PracticeParticipant> EnsureParticipantForStudentAsync(Practice practice, Student student, CancellationToken ct)
+    {
+        var participant = await _db.PracticeParticipants.FirstOrDefaultAsync(
+            p => p.PracticeId == practice.Id && p.StudentId == student.Id, ct);
+        if (participant is not null) return participant;
+        participant = _db.PracticeParticipants.Local.FirstOrDefault(
+            p => p.PracticeId == practice.Id && p.StudentId == student.Id);
+        if (participant is not null) return participant;
+        participant = new PracticeParticipant
+        {
+            Id = Guid.NewGuid(), PracticeId = practice.Id, StudentId = student.Id,
+            Status = ParticipantStatus.assigned
+        };
+        _db.PracticeParticipants.Add(participant);
+        return participant;
+    }
+
+    private async Task EnsureDocumentsForPracticeAsync(Practice practice, CancellationToken ct)
+    {
+        var participantIds = await _db.PracticeParticipants
+            .Where(p => p.PracticeId == practice.Id).Select(p => p.Id).ToListAsync(ct);
+        foreach (var participantId in participantIds)
+            await EnsureDocumentsAsync(participantId, practice.PracticeTypeId, practice.Id, ct);
+    }
+
+    private static int? ReadInt(JsonElement body, string name)
+        => body.ValueKind == JsonValueKind.Object && body.TryGetProperty(name, out var value)
+           && value.TryGetInt32(out var number) ? number : null;
+
     private async Task<object> DocumentCountsAsync(Guid participantId, CancellationToken ct)
     {
         var statuses = await _db.Documents.AsNoTracking().Where(d => d.ParticipantId == participantId)
@@ -477,18 +951,26 @@ public sealed class PracticeService : IPracticeService
         return count;
     }
 
-    private async Task EnsureDocumentsAsync(Guid participantId, Guid? practiceTypeId, CancellationToken ct)
+    private async Task EnsureDocumentsAsync(Guid participantId, Guid? practiceTypeId, Guid practiceId, CancellationToken ct)
     {
         var requirements = await _db.PracticeTypeDocumentRequirements
             .Where(r => r.PracticeTypeId == practiceTypeId && r.IsRequired).ToListAsync(ct);
+        var stages = await _db.PracticeStages.AsNoTracking()
+            .Where(s => s.PracticeId == practiceId && !s.IsArchived).ToListAsync(ct);
         foreach (var requirement in requirements)
         {
-            if (await _db.Documents.AnyAsync(d => d.ParticipantId == participantId && d.DocumentTypeId == requirement.DocumentTypeId, ct)) continue;
+            var stage = requirement.StageOrder is { } stageOrder
+                ? stages.FirstOrDefault(s => s.Order == stageOrder)
+                : null;
+            var stageId = stage?.Id;
+            if (await _db.Documents.AnyAsync(d => d.ParticipantId == participantId
+                    && d.DocumentTypeId == requirement.DocumentTypeId && d.PracticeStageId == stageId, ct))
+                continue;
             var type = await _db.DocumentTypes.FindAsync([requirement.DocumentTypeId], ct);
             _db.Documents.Add(new Document
             {
                 Id = Guid.NewGuid(), ParticipantId = participantId, DocumentTypeId = requirement.DocumentTypeId,
-                Name = type?.Name ?? "Документ", Status = DocumentStatus.notUploaded,
+                PracticeStageId = stage?.Id, Name = type?.Name ?? "Документ", Status = DocumentStatus.notUploaded,
                 CreatedAt = _clock.GetUtcNow(), UpdatedAt = _clock.GetUtcNow()
             });
         }

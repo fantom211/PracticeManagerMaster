@@ -886,8 +886,8 @@ public class DemoDataSeeder(AppDbContext db, IConfiguration configuration, FileS
             return (new DateOnly(2025, 9, 1), new DateOnly(2027, 3, 14));
         }
 
-        var academicYear = group.AdmissionYear + Math.Max(0, curriculumPractice.Course - 1);
-        var semesterStart = curriculumPractice.Semester % 2 == 1
+        var academicYear = group.AdmissionYear + Math.Max(0, (curriculumPractice.Course ?? 0) - 1);
+        var semesterStart = (curriculumPractice.Semester ?? 0) % 2 == 1
             ? new DateOnly(academicYear, 9, 1)
             : new DateOnly(academicYear + 1, 2, 1);
 
@@ -1154,11 +1154,11 @@ public class DemoDataSeeder(AppDbContext db, IConfiguration configuration, FileS
                     };
                 }
 
-                var planned = stagesByOrder.Values.Sum(s => s.PlannedHours);
+                var planned = stagesByOrder.Values.Sum(s => s.PlannedHours ?? 0);
                 var stageIds = stagesByOrder.Values.Select(s => s.Id).ToHashSet();
                 var completed = participant.StageProgress
                     .Where(sp => stageIds.Contains(sp.StageId))
-                    .Sum(sp => sp.CompletedHours);
+                    .Sum(sp => sp.CompletedHours ?? 0);
                 if (planned > 0)
                 {
                     participant.ProgressPercent = (int)Math.Round(completed * 100d / planned);
@@ -1197,8 +1197,8 @@ public class DemoDataSeeder(AppDbContext db, IConfiguration configuration, FileS
             var periodEnd = index == 2 ? end : start.AddDays(totalDays * (index + 1) / 3 - 1);
             var days = periodEnd.DayNumber - periodStart.DayNumber + 1;
             var hours = index == 2
-                ? Math.Max(0, practice.Hours - periods.Sum(p => p.Hours))
-                : (int)Math.Round(practice.Hours * (double)days / totalDays);
+                ? Math.Max(0, (practice.Hours ?? 0) - periods.Sum(p => p.Hours))
+                : (int)Math.Round((practice.Hours ?? 0) * (double)days / totalDays);
             periods.Add(new CurriculumPeriod(index + 1, 0, 0, periodStart, periodEnd, hours));
         }
 
@@ -1280,7 +1280,7 @@ public class DemoDataSeeder(AppDbContext db, IConfiguration configuration, FileS
                     ?? await db.AssignmentTemplates.FirstOrDefaultAsync(t => t.Id == templateId);
                 if (template != null)
                 {
-                    template.PracticeTypeId = participant.Practice.PracticeTypeId;
+                    template.PracticeTypeId = participant.Practice.PracticeTypeId ?? Guid.Empty;
                     template.CurriculumPracticeId = curriculumPractice.Id;
                     if (!templates.Contains(template))
                     {
@@ -1294,7 +1294,7 @@ public class DemoDataSeeder(AppDbContext db, IConfiguration configuration, FileS
                     template = new AssignmentTemplate
                     {
                         Id = templateId,
-                        PracticeTypeId = participant.Practice.PracticeTypeId,
+                        PracticeTypeId = participant.Practice.PracticeTypeId ?? Guid.Empty,
                         CurriculumPracticeId = curriculumPractice.Id,
                         Title = title,
                         InstructorContent = content,

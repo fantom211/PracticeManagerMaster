@@ -63,6 +63,31 @@ public sealed class ReferenceService : IReferenceService
         var type = Query(entity).ElementType;
         var instance = Activator.CreateInstance(type) ?? throw Errors.BadRequest("Не удалось создать запись");
         JsonMapper.Apply(body, instance, "Id", "CreatedAt", "UpdatedAt");
+        if (instance is DocumentType documentType)
+        {
+            if (string.IsNullOrWhiteSpace(documentType.Name))
+                throw Errors.BadRequest("Укажите название вида документа");
+            documentType.Name = documentType.Name.Trim();
+            if (string.IsNullOrWhiteSpace(documentType.Code))
+                documentType.Code = "custom-" + Guid.NewGuid().ToString("N")[..8];
+        }
+        if (instance is StudentGroup group)
+        {
+            if (string.IsNullOrWhiteSpace(group.Name)) throw Errors.BadRequest("Укажите название группы");
+            group.Name = group.Name.Trim();
+            if (group.SpecialtyId == Guid.Empty) throw Errors.BadRequest("Выберите специальность");
+            if (group.AdmissionYear <= 0) throw Errors.BadRequest("Укажите год набора");
+            if (group.GraduationYear <= group.AdmissionYear) group.GraduationYear = group.AdmissionYear + 4;
+            if (await _db.StudentGroups.AnyAsync(g => g.Name == group.Name, cancellationToken))
+                throw Errors.Conflict("Группа с таким названием уже существует");
+        }
+        if (instance is PracticeType practiceType)
+        {
+            if (string.IsNullOrWhiteSpace(practiceType.Name))
+                throw Errors.BadRequest("Укажите название вида практики");
+            if (string.IsNullOrWhiteSpace(practiceType.Code))
+                practiceType.Code = PracticeCodes.Prefix(practiceType);
+        }
         ValidateRequired(entity, instance);
         if (type.GetProperty("Id")?.GetValue(instance) is not Guid id || id == Guid.Empty)
             type.GetProperty("Id")?.SetValue(instance, Guid.NewGuid());
@@ -90,7 +115,9 @@ public sealed class ReferenceService : IReferenceService
                              || await _db.ProfessionalModules.AnyAsync(m => m.SpecialtyId == id, cancellationToken)
                              || await _db.CurriculumPlans.AnyAsync(p => p.SpecialtyId == id, cancellationToken),
             "groups" => await _db.Students.AnyAsync(s => s.GroupId == id, cancellationToken)
-                        || await _db.Practices.AnyAsync(p => p.GroupId == id, cancellationToken),
+                        || await _db.Practices.AnyAsync(p => p.GroupId == id, cancellationToken)
+                        || await _db.PracticeGroups.AnyAsync(g => g.GroupId == id, cancellationToken)
+                        || await _db.StageGroups.AnyAsync(g => g.GroupId == id, cancellationToken),
             "students" => await _db.PracticeParticipants.AnyAsync(p => p.StudentId == id, cancellationToken),
             "teachers" => await _db.Practices.AnyAsync(p => p.TeacherId == id, cancellationToken)
                           || await _db.Users.AnyAsync(u => u.TeacherId == id, cancellationToken),
@@ -103,6 +130,38 @@ public sealed class ReferenceService : IReferenceService
         if (referenced) throw Errors.Conflict("Нельзя удалить запись, на неё ссылаются другие данные");
         _db.Remove(instance);
         await _db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<object> GetGroupStudentsAsync(Guid groupId, CancellationToken cancellationToken = default)
+    {
+        var group = await _db.StudentGroups.FindAsync([groupId], cancellationToken)
+                    ?? throw Errors.NotFound("Группа не найдена");
+        var students = await _db.Students.AsNoTracking().Where(s => s.GroupId == groupId)
+            .OrderBy(s => s.LastName).ThenBy(s => s.FirstName).ToListAsync(cancellationToken);
+        return new { group, students };
+    }
+
+    public async Task<object> AddGroupStudentsAsync(Guid groupId, IReadOnlyList<Guid> studentIds, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        _ = await _db.StudentGroups.FindAsync([groupId], cancellationToken)
+            ?? throw Errors.NotFound("Группа не найдена");
+        var students = await _db.Students.Where(s => studentIds.Contains(s.Id)).ToListAsync(cancellationToken);
+        if (students.Count != studentIds.Distinct().Count())
+            throw Errors.Unprocessable("Один из студентов не найден");
+        foreach (var student in students) student.GroupId = groupId;
+        await _db.SaveChangesAsync(cancellationToken);
+        return await GetGroupStudentsAsync(groupId, cancellationToken);
+    }
+
+    public async Task RemoveGroupStudentAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var student = await _db.Students.FirstOrDefaultAsync(s => s.Id == studentId && s.GroupId == groupId, cancellationToken)
+                      ?? throw Errors.NotFound("Студент не найден в группе");
+        if (await _db.PracticeParticipants.AnyAsync(p => p.StudentId == studentId, cancellationToken))
+            throw Errors.Conflict("Нельзя убрать студента из группы: он участвует в практике");
+        throw Errors.Conflict("У студента должна быть учебная группа; переведите его в другую группу");
     }
 
     public async Task<object> GetCollegeSettingsAsync(CancellationToken cancellationToken = default)

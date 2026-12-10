@@ -7,7 +7,8 @@ import { useMemo, useState } from "react";
 import { InternshipPanel } from "@/components/InternshipPanel";
 import { Card, EmptyState, ErrorState, PageHeader, SkeletonCard, StatusPill } from "@/components/ui";
 import { api, errorMessage, queryKeys } from "@/lib/api";
-import { participantTone } from "@/lib/statuses";
+import { formatDate } from "@/lib/format";
+import { stageTone } from "@/lib/statuses";
 import type { InternshipModuleGroup, InternshipSummary } from "@/lib/types";
 
 type Group = InternshipModuleGroup | {
@@ -88,6 +89,7 @@ function InternshipsContent({ initialParticipant }: { initialParticipant: string
     detailQuery.data?.currentStage?.id ??
     detailQuery.data?.stages[0]?.id ??
     null;
+  const activeStage = detailQuery.data?.stages.find((stage) => stage.id === activeStageId) ?? null;
 
   const selectPractice = (participantId: string) => {
     setSelectedId(participantId);
@@ -191,7 +193,7 @@ function InternshipsContent({ initialParticipant }: { initialParticipant: string
                 </div>
 
                 {selectedPractice && detailQuery.data?.stages && detailQuery.data.stages.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white/70 px-3 py-2">
+                  <div className="flex flex-col gap-3 rounded-xl border border-line bg-white/70 px-3 py-2">
                     <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Этапы выбранной практики">
                       {detailQuery.data.stages.map((stage) => {
                         const active = activeStageId === stage.id;
@@ -208,15 +210,25 @@ function InternshipsContent({ initialParticipant }: { initialParticipant: string
                                 : "text-muted hover:bg-neutral-soft hover:text-ink"
                             }`}
                           >
-                            {selectedPractice.practiceCode}.{stage.order}
+                            <StageDot status={stage.status} />
+                            {selectedPractice.practiceCode}.{String(stage.order).padStart(2, "0")}
                           </button>
                         );
                       })}
                     </div>
-                    <StatusPill
-                      label={selectedPractice.statusLabel}
-                      tone={participantTone(selectedPractice.status)}
-                    />
+                    {activeStage && (
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted">
+                        <StatusPill label={activeStage.statusLabel} tone={stageTone(activeStage.status)} />
+                        <span className="font-medium text-ink">{activeStage.name}</span>
+                        <span>
+                          {formatDate(activeStage.plannedStart)} — {formatDate(activeStage.plannedEnd)}
+                        </span>
+                        <span>· {activeStage.plannedHours} ч</span>
+                        {detailQuery.data.currentStage?.id === activeStage.id && (
+                          <span className="font-semibold text-primary">текущий этап</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

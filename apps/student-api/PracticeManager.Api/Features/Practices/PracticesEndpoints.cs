@@ -15,7 +15,7 @@ public static class PracticesEndpoints
         group.MapGet("/", async (AppDbContext db, CurrentStudentProvider current) =>
         {
             var participants = await LoadParticipantsQuery(db, current.StudentId).ToListAsync();
-            var currentParticipant = participants.FirstOrDefault(p => p.Practice?.Status == Domain.Enums.ParticipantStatus.InProgress);
+            var currentParticipant = participants.FirstOrDefault(p => p.Status == Domain.Enums.ParticipantStatus.InProgress);
 
             var unread = await db.Notifications.CountAsync(n => n.StudentId == current.StudentId && !n.IsRead);
 
@@ -33,7 +33,7 @@ public static class PracticesEndpoints
         group.MapGet("/current", async (AppDbContext db, CurrentStudentProvider current) =>
         {
             var participants = await LoadParticipantsQuery(db, current.StudentId).ToListAsync();
-            var currentParticipant = participants.FirstOrDefault(p => p.Practice?.Status == Domain.Enums.ParticipantStatus.InProgress);
+            var currentParticipant = participants.FirstOrDefault(p => p.Status == Domain.Enums.ParticipantStatus.InProgress);
 
             if (currentParticipant == null)
             {
@@ -71,7 +71,7 @@ public static class PracticesEndpoints
             var tasks = await db.Tasks
                 .Where(t => t.ParticipantId == participantId)
                 .OrderBy(t => t.Deadline)
-                .Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline,
+                .Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline ?? default,
                     StatusLabels.CamelCase(t.Status), StatusLabels.Task(t.Status), t.TeacherComment, t.IsGroup))
                 .ToListAsync();
 
@@ -97,7 +97,7 @@ public static class PracticesEndpoints
         })
         .WithName("GetPracticeDiary");
 
-        group.MapPut("/{participantId:guid}/diary", async (Guid participantId, UpdateDiaryRequest request, AppDbContext db, CurrentStudentProvider current) =>
+        group.MapPut("/{participantId:guid}/diary", async (Guid participantId, UpdateDiaryRequest request, AppDbContext db, CurrentStudentProvider current, TeacherNotificationWriter notifications) =>
         {
             var exists = await ParticipantBelongsToStudent(db, participantId, current.StudentId);
             if (!exists)
@@ -123,6 +123,8 @@ public static class PracticesEndpoints
             }
 
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(participantId, "Дневник обновлён",
+                "Студент обновил дневник практики", $"/participants/{participantId}");
 
             var updated = await db.DiaryEntries
                 .Where(d => d.ParticipantId == participantId)
@@ -183,7 +185,7 @@ public static class PracticesEndpoints
                 participant.Assessment.Comment);
 
         DeadlineInfo? deadline = null;
-        if (practice.Status == Domain.Enums.ParticipantStatus.InProgress || practice.Status == Domain.Enums.ParticipantStatus.NotStarted)
+        if (participant.Status == Domain.Enums.ParticipantStatus.InProgress || participant.Status == Domain.Enums.ParticipantStatus.NotStarted)
         {
             var today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
             var daysLeft = practice.EndDate.DayNumber - today.DayNumber;
@@ -199,11 +201,13 @@ public static class PracticesEndpoints
             practice.Group.Specialty.Name,
             practice.StartDate,
             practice.EndDate,
-            new OrganizationInfo(participant.Organization!.Name, participant.Organization.ActualAddress ?? participant.Organization.LegalAddress, participant.Organization.Inn),
-            new PersonInfo(practice.Teacher!.ShortName, practice.Teacher.FullName, practice.Teacher.Position),
+            new OrganizationInfo(participant.Organization?.Name ?? "—",
+                participant.Organization?.ActualAddress ?? participant.Organization?.LegalAddress,
+                participant.Organization?.Inn),
+            new PersonInfo(practice.Teacher?.ShortName ?? "—", practice.Teacher?.FullName ?? "—", practice.Teacher?.Position),
             new PersonInfo(ShortNameFromFull(participant.ExternalSupervisorName), participant.ExternalSupervisorName ?? "—", participant.ExternalSupervisorPosition),
-            StatusLabels.CamelCase(practice.Status),
-            StatusLabels.Participant(practice.Status),
+            StatusLabels.CamelCase(participant.Status),
+            StatusLabels.Participant(participant.Status),
             participant.ProgressPercent,
             currentStage,
             stages,
@@ -222,8 +226,8 @@ public static class PracticesEndpoints
             practice.StartDate,
             practice.EndDate,
             participant.Organization?.Name ?? "—",
-            StatusLabels.CamelCase(practice.Status),
-            StatusLabels.Participant(practice.Status),
+            StatusLabels.CamelCase(participant.Status),
+            StatusLabels.Participant(participant.Status),
             participant.Assessment?.Grade,
             participant.Assessment == null ? "—" : StatusLabels.Result(participant.Assessment.Result));
     }

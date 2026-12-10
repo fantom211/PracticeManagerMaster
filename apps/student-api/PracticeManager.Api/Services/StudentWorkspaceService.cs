@@ -140,6 +140,7 @@ public static class StudentWorkspaceService
         var practiceCode = ResolvePracticeCode(practice);
 
         var otherDocuments = documents
+            .Where(d => d.PracticeStageId == null)
             .OrderByDescending(d => d.IsRequired)
             .ThenBy(d => d.DueDate ?? DateOnly.MaxValue)
             .ThenBy(d => d.DocumentType?.Name)
@@ -148,6 +149,11 @@ public static class StudentWorkspaceService
 
         var organization = participant.Organization;
         var teacher = practice.Teacher;
+
+        List<StageDocumentDto> StageDocuments(StageRow stage) =>
+            documents.Where(d => d.PracticeStageId == stage.Id)
+                .Select(ToStageDocument)
+                .ToList();
 
         return new InternshipDetailResponse(
             participant.Id,
@@ -188,7 +194,7 @@ public static class StudentWorkspaceService
             documents.Count(d => d.Status == DocumentStatus.Accepted),
             documents.Count(d => IsOutstanding(d, participant)),
             stages.FirstOrDefault(s => s.Status == StageStatus.InProgress) is { } current
-                ? new InternshipStageDto(current.Id, current.Order, current.Course, current.Semester, current.Name, current.Description, current.PlannedStart, current.PlannedEnd, current.PlannedHours, current.CompletedHours, StatusLabels.CamelCase(current.Status), StatusLabels.Stage(current.Status), current.IsOverdue, current.HasProblems, documents.Select(ToStageDocument).ToList())
+                ? new InternshipStageDto(current.Id, current.Order, current.Course, current.Semester, current.Name, current.Description, current.PlannedStart, current.PlannedEnd, current.PlannedHours, current.CompletedHours, StatusLabels.CamelCase(current.Status), StatusLabels.Stage(current.Status), current.IsOverdue, current.HasProblems, StageDocuments(current))
                 : null,
             stages.Select(stage => new InternshipStageDto(
                 stage.Id,
@@ -205,7 +211,7 @@ public static class StudentWorkspaceService
                 StatusLabels.Stage(stage.Status),
                 stage.IsOverdue,
                 stage.HasProblems,
-                documents.Select(ToStageDocument).ToList())).ToList(),
+                StageDocuments(stage))).ToList(),
             otherDocuments,
             participant.Assignment == null ? null : ToAssignment(participant.Assignment),
             participant.Assessment == null
@@ -674,8 +680,7 @@ public static class StudentWorkspaceService
             var status = progress?.Status ?? StageStatus.NotStarted;
             var stageDocuments = VisibleDocuments(participant);
             var returned = stageDocuments.Any(d => d.Status == DocumentStatus.Returned || d.PrintStatus == PrintStatus.Returned);
-            var practiceCode = ResolvePracticeCode(practice).Code;
-            return new StageRow(stage.Id, stage.Order, stage.Course, stage.Semester, $"{practiceCode}.{stage.Order}", stage.Description, stage.PlannedStart, stage.PlannedEnd, stage.PlannedHours, progress?.CompletedHours ?? 0, status, stage.PlannedEnd < today && status != StageStatus.Completed, returned);
+            return new StageRow(stage.Id, stage.Order, stage.Course ?? 0, stage.Semester ?? 0, stage.Name, stage.Description, stage.PlannedStart, stage.PlannedEnd, stage.PlannedHours ?? 0, progress?.CompletedHours ?? 0, status, stage.PlannedEnd < today && status != StageStatus.Completed, returned);
         }).ToList();
     }
 

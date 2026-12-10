@@ -30,7 +30,9 @@ public sealed class CurriculumService : ICurriculumService
         if (filters.TryGetValue("academicYear", out var year) && !string.IsNullOrWhiteSpace(year)) query = query.Where(p => p.AcademicYear == year);
         if (filters.TryGetValue("specialtyId", out var specialty) && Guid.TryParse(specialty, out var sid)) query = query.Where(p => p.SpecialtyId == sid);
         if (filters.TryGetValue("admissionYear", out var admission) && int.TryParse(admission, out var ay)) query = query.Where(p => p.AdmissionYear == ay);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) query = query.Where(p => p.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<PlanStatus>(status, ignoreCase: true, out var parsedStatus))
+            query = query.Where(p => p.Status == parsedStatus);
         if (!string.IsNullOrWhiteSpace(paging.Search)) query = query.Where(p => p.AcademicYear.Contains(paging.Search) || p.Notes!.Contains(paging.Search));
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderByDescending(p => p.UpdatedAt).Skip(paging.Skip).Take(paging.Take).Cast<object>().ToListAsync(cancellationToken);

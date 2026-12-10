@@ -9,8 +9,9 @@ import {
   statusLabels,
   text,
   type Row,
+  type Value,
 } from "@/lib/staff/model";
-import { staffRequest, toPage } from "@/lib/staff/client";
+import { recordFrom, staffRequest, toPage } from "@/lib/staff/client";
 import { useStaffUser } from "./StaffShell";
 import {
   Modal,
@@ -75,8 +76,8 @@ export function ContractsWorkspace() {
           columns={[
             "number",
             "organizationId",
-            "startDate",
-            "endDate",
+            "validFrom",
+            "validTo",
             "status",
           ]}
           href={(contract) => `/staff/contracts/${contract.id}`}
@@ -131,18 +132,21 @@ function ContractCreateForm({
     setBusy(true);
     setError(null);
     try {
-      const contract = await staffRequest<Row>("contracts", {
-        method: "POST",
-        body: JSON.stringify({
-          number: number.trim(),
-          organizationId,
-          startDate,
-          endDate,
-          notes,
-          practiceIds: [practiceId],
-          participantIds,
+      const contract = recordFrom(
+        await staffRequest<Record<string, Value>>("contracts", {
+          method: "POST",
+          body: JSON.stringify({
+            number: number.trim(),
+            organizationId,
+            validFrom: startDate,
+            validTo: endDate,
+            notes,
+            practiceIds: [practiceId],
+            participantIds,
+          }),
         }),
-      });
+        "contracts",
+      );
       await onCreated(contract);
     } catch (reason) {
       setError((reason as Error).message);

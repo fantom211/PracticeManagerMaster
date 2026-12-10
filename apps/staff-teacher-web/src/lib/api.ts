@@ -1,10 +1,12 @@
 import type {
   AssessmentInfo,
+  AssignmentDto,
   DeadlineDto,
   DocumentVersion,
   InternshipDetailResponse,
   InternshipStageDto,
   ProblemStageDto,
+  StageDocumentDto,
   TaskItem,
   TeacherAssignmentInput,
   TeacherAssignmentItem,
@@ -126,6 +128,9 @@ type RawStage = {
   description: string | null;
   plannedStart: string | null;
   plannedEnd: string | null;
+  plannedHours?: number | null;
+  course?: number | null;
+  semester?: number | null;
 };
 
 type RawPracticeDetail = {
@@ -151,6 +156,8 @@ type RawParticipantListItem = {
   externalSupervisorPosition: string | null;
   status: string;
   statusLabel: string;
+  currentStageId?: string | null;
+  currentStageName?: string | null;
   progressPercent: number;
   documents: DocumentCounts;
 };
@@ -177,14 +184,31 @@ type RawDocument = {
   participantId: string;
   templateId: string | null;
   documentTypeId: string;
+  practiceStageId?: string | null;
   name: string;
   status: string;
+  printStatus?: string;
   content: string | null;
   currentVersionId: string | null;
+  currentVersionNumber?: number;
+  dueDate?: string | null;
+  isRequired?: boolean;
   createdAt: string;
   updatedAt: string;
   reviewedAt: string | null;
   reviewedByUserId: string | null;
+};
+
+type RawStageRequirement = {
+  id: string;
+  documentTypeId: string;
+  name: string;
+  isRequired: boolean;
+  order: number;
+  stageOrder: number | null;
+  stageId: string | null;
+  stageName: string | null;
+  stageCode: string | null;
 };
 
 type RawDocumentVersion = {
@@ -248,6 +272,7 @@ type RawAssessment = {
 
 type RawDeadlines = {
   tasks: { id: string; title: string; deadline: string; status: string; participantId: string }[];
+  documents: { id: string; name: string; dueDate: string; status: string; participantId: string; practiceStageId: string | null }[];
   practices: { id: string; name: string; date: string; status: string }[];
 };
 
@@ -263,11 +288,30 @@ type ParticipantRef = {
   documents: DocumentCounts;
 };
 
+type RawAssignment = {
+  id: string;
+  participantId: string;
+  templateId: string;
+  title: string;
+  instructorContent: string;
+  requirements: string;
+  templateVersion: number;
+  assignedAt: string;
+  completedTasks: string | null;
+  acquiredSkills: string | null;
+  didacticUnits: string | null;
+  reportUpdatedAt: string | null;
+  reportSubmittedAt: string | null;
+  reviewDecision: string | null;
+  reviewComment: string | null;
+};
+
 type WorkspaceContext = {
   practices: RawPractice[];
   practiceById: Map<string, RawPractice>;
   participantsByPractice: Map<string, RawParticipantListItem[]>;
   participantById: Map<string, ParticipantRef>;
+  stageById: Map<string, RawStage>;
 };
 
 /* ------------------------------------------------------------------ */
@@ -280,6 +324,14 @@ const documentLabels: Record<string, string> = {
   submitted: "На проверке",
   returned: "Возвращён на доработку",
   accepted: "Принят",
+};
+
+const printLabels: Record<string, string> = {
+  notRequired: "Не требуется",
+  notSubmitted: "Не сдан",
+  submitted: "На проверке",
+  accepted: "Принят",
+  returned: "Возвращён",
 };
 
 const participantLabels: Record<string, string> = {
@@ -373,6 +425,7 @@ async function buildContext(): Promise<WorkspaceContext> {
   const practices = (await request<Paged<RawPractice>>("/api/v1/practices?pageSize=100")).items;
   const participantsByPractice = new Map<string, RawParticipantListItem[]>();
   const participantById = new Map<string, ParticipantRef>();
+  const stageById = new Map<string, RawStage>();
 
   await Promise.all(
     practices.map(async (practice) => {
@@ -397,6 +450,12 @@ async function buildContext(): Promise<WorkspaceContext> {
       } catch {
         participantsByPractice.set(practice.id, []);
       }
+      try {
+        const detail = await request<RawPracticeDetail>(`/api/v1/practices/${practice.id}`);
+        for (const stage of detail.stages) stageById.set(stage.id, stage);
+      } catch {
+        // Stage metadata is optional for the list; detail pages request it directly.
+      }
     }),
   );
 
@@ -405,6 +464,7 @@ async function buildContext(): Promise<WorkspaceContext> {
     practiceById: new Map(practices.map((practice) => [practice.id, practice])),
     participantsByPractice,
     participantById,
+    stageById,
   };
 }
 
@@ -491,21 +551,58 @@ function toDocumentItem(document: RawDocument, context: WorkspaceContext): Teach
     studentName: ref?.studentName ?? "Студент",
     practiceName: ref?.practice.name ?? "Практика",
     moduleCode: moduleCodeOf(ref?.practice.professionalModule ?? null),
-    stageName: null,
+    stageName: context.stageById.get(document.practiceStageId ?? "")?.name ?? null,
     typeCode: document.documentTypeId,
     typeName: document.name,
     status: document.status,
     statusLabel: label(documentLabels, document.status),
     electronicStatus: document.status,
     electronicStatusLabel: label(documentLabels, document.status),
-    printStatus: "notRequired",
-    printStatusLabel: "Не требуется",
-    isRequired: true,
+    printStatus: document.printStatus ?? "notRequired",
+    printStatusLabel: label(printLabels, document.printStatus ?? "notRequired"),
+    isRequired: document.isRequired ?? false,
     updatedAt: document.updatedAt ?? null,
     teacherComment: null,
-    currentVersionNumber: null,
+    currentVersionNumber: document.currentVersionNumber ?? null,
     canAccept: document.status === "submitted",
     canReturn: document.status === "submitted",
+  };
+}
+
+function toStageDocument(document: RawDocument): StageDocumentDto {
+  return {
+    id: document.id,
+    name: document.name,
+    typeCode: document.documentTypeId,
+    typeName: document.name,
+    electronicStatus: document.status,
+    electronicStatusLabel: label(documentLabels, document.status),
+    printStatus: document.printStatus ?? "notRequired",
+    printStatusLabel: label(printLabels, document.printStatus ?? "notRequired"),
+    isRequired: document.isRequired ?? false,
+    updatedAt: document.updatedAt ?? null,
+    teacherComment: null,
+    canGenerate: false,
+    canUpload: false,
+    canSubmit: false,
+  };
+}
+
+function toAssignment(raw: RawAssignment | null): AssignmentDto | null {
+  if (!raw) return null;
+  return {
+    id: raw.id,
+    title: raw.title,
+    instructorContent: raw.instructorContent,
+    requirements: raw.requirements,
+    templateVersion: raw.templateVersion,
+    assignedAt: raw.assignedAt,
+    completedTasks: raw.completedTasks,
+    acquiredSkills: raw.acquiredSkills,
+    didacticUnits: raw.didacticUnits,
+    reportUpdatedAt: raw.reportUpdatedAt,
+    reportSubmittedAt: raw.reportSubmittedAt,
+    canEditReport: false,
   };
 }
 
@@ -591,9 +688,7 @@ export const teacherApi = {
       teacherApi.documents({ status: "submitted", pageSize: 5 }),
       request<RawDeadlines>("/api/v1/dashboard/upcoming-deadlines"),
       buildPracticeSummaries(context),
-      request<Paged<RawTask>>("/api/v1/tasks?overdue=true&pageSize=10").catch(
-        () => ({ items: [], page: 1, pageSize: 10, total: 0 }) as Paged<RawTask>,
-      ),
+      request<Paged<RawTask>>("/api/v1/tasks?overdue=true&pageSize=10"),
     ]);
 
     const overdueStages: ProblemStageDto[] = overduePage.items.map((task) => {
@@ -620,6 +715,17 @@ export const teacherApi = {
           kind: "task",
         };
       }),
+      ...deadlines.documents.map((document) => {
+        const ref = context.participantById.get(document.participantId);
+        return {
+          date: document.dueDate,
+          title: `Документ: ${document.name}`,
+          daysLeft: daysLeft(document.dueDate),
+          participantId: document.participantId,
+          practiceName: ref ? `${ref.studentName} · ${ref.practice.name}` : "Практика",
+          kind: "document",
+        };
+      }),
       ...deadlines.practices.map((practice) => ({
         date: practice.date,
         title: `Окончание практики: ${practice.name}`,
@@ -635,16 +741,57 @@ export const teacherApi = {
       awaitingReview,
       overdueStages,
       upcomingDeadlines,
-      notifications: await teacherApi.notifications().catch((error: unknown) => {
-        if (error instanceof ApiRequestError && (error.status === 404 || error.status === 501)) return [];
-        throw error;
-      }),
+      notifications: await teacherApi.notifications(),
     };
   },
 
   async practices(): Promise<TeacherPracticesResponse> {
     const context = await loadContext();
-    return { items: await buildPracticeSummaries(context) };
+    const items = await buildPracticeSummaries(context);
+    items.sort((left, right) => {
+      const rank = (status: string) => (status === "active" ? 0 : status === "planned" ? 1 : 2);
+      return rank(left.status) - rank(right.status) || left.dateStart.localeCompare(right.dateStart);
+    });
+    return { items };
+  },
+
+  async practiceDetail(practiceId: string): Promise<RawPracticeDetail> {
+    return request<RawPracticeDetail>(`/api/v1/practices/${practiceId}`);
+  },
+
+  async practiceRequirements(practiceId: string): Promise<RawStageRequirement[]> {
+    return request<RawStageRequirement[]>(`/api/v1/practices/${practiceId}/document-requirements`);
+  },
+
+  async addPracticeRequirement(
+    practiceId: string,
+    stageId: string,
+    input: { name: string; isRequired: boolean; order?: number },
+  ): Promise<RawStageRequirement[]> {
+    return request<RawStageRequirement[]>(
+      `/api/v1/practices/${practiceId}/stages/${stageId}/document-requirements`,
+      { method: "POST", body: JSON.stringify({ ...input, stageOrder: 1 }) },
+    );
+  },
+
+  async removePracticeRequirement(practiceId: string, stageId: string, requirementId: string): Promise<RawStageRequirement[]> {
+    return request<RawStageRequirement[]>(
+      `/api/v1/practices/${practiceId}/stages/${stageId}/document-requirements/${requirementId}`,
+      { method: "DELETE" },
+    );
+  },
+
+  async uploadDocumentTemplate(
+    file: File,
+    metadata: { name: string; practiceTypeId?: string | null; professionalModule?: string | null; activate?: boolean },
+  ): Promise<{ template: { id: string; name: string } }> {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("metadata", JSON.stringify({ ...metadata, documentTypeName: metadata.name, activate: metadata.activate ?? true }));
+    return request<{ template: { id: string; name: string } }>("/api/v1/document-templates", {
+      method: "POST",
+      body: form,
+    });
   },
 
   async practiceStudents(teacherPracticeId: string): Promise<TeacherStudentSummary[]> {
@@ -656,7 +803,7 @@ export const teacherApi = {
         studentName: participant.student?.fullName ?? "Студент",
         group: await groupName(participant.student?.groupId ?? null),
         organization: participant.organization?.name ?? "—",
-        stage: null,
+        stage: participant.currentStageName ?? null,
         status: participant.status,
         statusLabel: participant.statusLabel || label(participantLabels, participant.status),
         progressPercent: participant.progressPercent,
@@ -681,6 +828,25 @@ export const teacherApi = {
       ? await request<RawTeacher>(`/api/v1/teachers/${practice.teacherId}`).catch(() => null)
       : null;
     const typeName = await practiceTypeName(practice.practiceTypeId);
+    const [assignment, documentPage] = await Promise.all([
+      request<RawAssignment | null>(`/api/v1/participants/${participantId}/assignment`).catch(() => null),
+      request<Paged<RawDocument>>(`/api/v1/participants/${participantId}/documents?pageSize=100`).catch(
+        () => ({ items: [], page: 1, pageSize: 100, total: 0 }) as Paged<RawDocument>,
+      ),
+    ]);
+    const documents = documentPage.items;
+    const documentsByStage = new Map<string, StageDocumentDto[]>();
+    const otherDocuments: StageDocumentDto[] = [];
+    for (const document of documents) {
+      const mapped = toStageDocument(document);
+      if (document.practiceStageId) {
+        const list = documentsByStage.get(document.practiceStageId) ?? [];
+        list.push(mapped);
+        documentsByStage.set(document.practiceStageId, list);
+      } else {
+        otherDocuments.push(mapped);
+      }
+    }
 
     const stageMeta = new Map((practiceDetail?.stages ?? []).map((stage) => [stage.id, stage]));
     const perStageHours =
@@ -690,6 +856,7 @@ export const teacherApi = {
 
     const stages: InternshipStageDto[] = participant.stages.map((stage, index) => {
       const meta = stageMeta.get(stage.stageId);
+      const plannedHours = meta?.plannedHours ?? perStageHours;
       return {
         id: stage.stageId,
         order: meta?.order ?? index + 1,
@@ -699,13 +866,13 @@ export const teacherApi = {
         description: meta?.description ?? "",
         plannedStart: meta?.plannedStart ?? null,
         plannedEnd: meta?.plannedEnd ?? null,
-        plannedHours: perStageHours,
-        completedHours: stage.status === "completed" ? perStageHours : 0,
+        plannedHours,
+        completedHours: stage.status === "completed" ? plannedHours : stage.status === "inProgress" ? Math.round(plannedHours / 2) : 0,
         status: stage.status,
         statusLabel: label(stageLabels, stage.status),
         isOverdue: false,
         hasProblems: false,
-        documents: [],
+        documents: documentsByStage.get(stage.stageId) ?? [],
       } satisfies InternshipStageDto;
     });
 
@@ -755,8 +922,8 @@ export const teacherApi = {
       documentsOutstanding: participant.documents.notUploaded,
       currentStage,
       stages,
-      otherDocuments: [],
-      assignment: null,
+      otherDocuments,
+      assignment: toAssignment(assignment),
       assessment: toAssessment(participant.assessment),
     };
   },
@@ -831,20 +998,16 @@ export const teacherApi = {
       versions: versions.map(toVersion),
       canAccept: document.status === "submitted",
       canReturn: document.status === "submitted",
-      canComment: false,
+      canComment: true,
       previewUrl: latest ? `/api/v1/documents/${document.id}/versions/${latest.id}/download` : null,
       downloadUrl: latest ? `/api/v1/documents/${document.id}/versions/${latest.id}/download` : null,
       comments,
-      printStatus: "notRequired",
-      printStatusLabel: "Не требуется",
-      isRequired: true,
+      printStatus: document.printStatus ?? "notRequired",
+      printStatusLabel: label(printLabels, document.printStatus ?? "notRequired"),
+      isRequired: document.isRequired ?? false,
     };
   },
 
-  /**
-   * Separate HTTP contract for comments; the explicit server stub returns 501
-   * until the Staff API implements persistence. See apiforprepod.md.
-   */
   async addComment(
     documentId: string,
     input: { kind: TeacherCommentDto["kind"]; summary: string; fullText?: string; versionNumber?: number },
@@ -957,7 +1120,7 @@ export const teacherApi = {
         hasReport: task.status === "submitted" || task.status === "accepted" || task.status === "returned",
         reportUpdatedAt: null,
         reportSubmittedAt: task.reviewedAt,
-        canChangeStatus: false,
+        canChangeStatus: true,
         canComment: true,
       } satisfies TeacherAssignmentItem;
     });
@@ -979,13 +1142,35 @@ export const teacherApi = {
     resetContext();
   },
 
-  async completeStage(participantId: string, stageId: string): Promise<{ ok: boolean }> {
+  async createPracticeAssignment(input: {
+    practiceId: string;
+    title: string;
+    description?: string;
+    deadline?: string;
+  }): Promise<void> {
+    await request<unknown>("/api/v1/tasks/group", {
+      method: "POST",
+      body: JSON.stringify({
+        practiceId: input.practiceId,
+        title: input.title,
+        description: input.description || undefined,
+        deadline: input.deadline || undefined,
+      }),
+    });
+    resetContext();
+  },
+
+  async setParticipantStage(participantId: string, stageId: string, status: string): Promise<{ ok: boolean }> {
     await request<unknown>(`/api/v1/participants/${participantId}/stages/${stageId}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: "completed" }),
+      body: JSON.stringify({ status }),
     });
     resetContext();
     return { ok: true };
+  },
+
+  async completeStage(participantId: string, stageId: string): Promise<{ ok: boolean }> {
+    return teacherApi.setParticipantStage(participantId, stageId, "completed");
   },
 
   async upcomingDeadlines(): Promise<DeadlineDto[]> {
@@ -998,6 +1183,14 @@ export const teacherApi = {
         participantId: task.participantId,
         practiceName: "Практика",
         kind: "task",
+      })),
+      ...data.documents.map((document) => ({
+        date: document.dueDate,
+        title: `Документ: ${document.name}`,
+        daysLeft: daysLeft(document.dueDate),
+        participantId: document.participantId,
+        practiceName: "Практика",
+        kind: "document",
       })),
       ...data.practices.map((practice) => ({
         date: practice.date,
@@ -1012,11 +1205,18 @@ export const teacherApi = {
 };
 
 export type { RawParticipantDetail as TeacherParticipantDetail, RawTask as TeacherRawTask };
+export type TeacherStageRequirement = RawStageRequirement;
+export type TeacherPracticeDetail = RawPracticeDetail;
+export type TeacherPracticeStage = RawStage;
 
 export const teacherQueryKeys = {
   me: ["teacher", "me"] as const,
   dashboard: ["teacher", "dashboard"] as const,
   practices: ["teacher", "practices"] as const,
+  practiceDetail: (teacherPracticeId: string) =>
+    ["teacher", "practices", teacherPracticeId, "detail"] as const,
+  practiceRequirements: (teacherPracticeId: string) =>
+    ["teacher", "practices", teacherPracticeId, "requirements"] as const,
   practiceStudents: (teacherPracticeId: string) =>
     ["teacher", "practices", teacherPracticeId, "students"] as const,
   studentPractice: (participantId: string) => ["teacher", "students", participantId] as const,

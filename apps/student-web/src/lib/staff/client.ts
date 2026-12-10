@@ -26,6 +26,10 @@ export async function staffRequest<T>(
     throw new StaffError(0, "Не удалось связаться с сервером.");
   }
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("auth/")) {
+      if (typeof window !== "undefined")
+        window.location.assign("/staff/login?expired=1");
+    }
     const body = (await response.json().catch(() => ({}))) as {
       detail?: string;
       title?: string;

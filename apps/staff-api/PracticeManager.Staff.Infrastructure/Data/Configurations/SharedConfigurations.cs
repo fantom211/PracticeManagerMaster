@@ -124,6 +124,7 @@ internal sealed class PracticeTypeConfig : IEntityTypeConfiguration<PracticeType
         b.ToTable("practice_types");
         b.HasKey(x => x.Id);
         b.Column(x => x.Id, "id");
+        b.Column(x => x.Code, "code");
         b.Column(x => x.Name, "name");
         b.Column(x => x.Description, "description");
     }
@@ -136,9 +137,11 @@ internal sealed class PracticeConfig : IEntityTypeConfiguration<Practice>
         b.ToTable("practices");
         b.HasKey(x => x.Id);
         b.Column(x => x.Id, "id");
+        b.Column(x => x.Code, "code");
         b.Column(x => x.GroupId, "group_id");
         b.Column(x => x.TeacherId, "teacher_id");
         b.Column(x => x.PracticeTypeId, "practice_type_id");
+        b.Column(x => x.ProfessionalModuleId, "professional_module_id");
         b.Column(x => x.Name, "name");
         b.Column(x => x.ProfessionalModule, "professional_module");
         b.Column(x => x.Course, "course");
@@ -152,6 +155,7 @@ internal sealed class PracticeConfig : IEntityTypeConfiguration<Practice>
         b.HasIndex(x => new { x.StartDate, x.EndDate });
         b.HasIndex(x => x.GroupId);
         b.HasIndex(x => x.TeacherId);
+        b.HasIndex(x => x.ProfessionalModuleId);
         b.UseXminAsConcurrencyToken();
     }
 }
@@ -164,12 +168,41 @@ internal sealed class PracticeStageConfig : IEntityTypeConfiguration<PracticeSta
         b.HasKey(x => x.Id);
         b.Column(x => x.Id, "id");
         b.Column(x => x.PracticeId, "practice_id");
+        b.Column(x => x.Code, "code");
         b.Column(x => x.Order, "order");
         b.Column(x => x.Name, "name");
         b.Column(x => x.Description, "description");
         b.Column(x => x.PlannedStart, "planned_start");
         b.Column(x => x.PlannedEnd, "planned_end");
+        b.Column(x => x.TeacherId, "teacher_id");
         b.HasIndex(x => new { x.PracticeId, x.Order }).IsUnique();
+        b.HasIndex(x => x.TeacherId);
+    }
+}
+
+internal sealed class PracticeGroupConfig : IEntityTypeConfiguration<PracticeGroup>
+{
+    public void Configure(EntityTypeBuilder<PracticeGroup> b)
+    {
+        b.ToTable("practice_groups");
+        b.HasKey(x => x.Id);
+        b.Column(x => x.Id, "id");
+        b.Column(x => x.PracticeId, "practice_id");
+        b.Column(x => x.GroupId, "group_id");
+        b.HasIndex(x => new { x.PracticeId, x.GroupId }).IsUnique();
+    }
+}
+
+internal sealed class StageGroupConfig : IEntityTypeConfiguration<StageGroup>
+{
+    public void Configure(EntityTypeBuilder<StageGroup> b)
+    {
+        b.ToTable("stage_groups");
+        b.HasKey(x => x.Id);
+        b.Column(x => x.Id, "id");
+        b.Column(x => x.StageId, "stage_id");
+        b.Column(x => x.GroupId, "group_id");
+        b.HasIndex(x => new { x.StageId, x.GroupId }).IsUnique();
     }
 }
 
@@ -206,6 +239,7 @@ internal sealed class ParticipantStageConfig : IEntityTypeConfiguration<Particip
         b.Column(x => x.Id, "id");
         b.Column(x => x.ParticipantId, "participant_id");
         b.Column(x => x.StageId, "stage_id");
+        b.Column(x => x.AssignedGroupId, "assigned_group_id");
         b.Property(x => x.Status).HasConversion<string>().HasColumnName("status");
         b.Column(x => x.CompletedAt, "completed_at");
         b.HasIndex(x => new { x.ParticipantId, x.StageId }).IsUnique();

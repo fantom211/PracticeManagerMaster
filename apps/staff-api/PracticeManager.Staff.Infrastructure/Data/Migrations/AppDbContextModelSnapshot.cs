@@ -1368,6 +1368,10 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("completed_hours");
 
+                    b.Property<Guid?>("AssignedGroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_group_id");
+
                     b.Property<Guid>("ParticipantId")
                         .HasColumnType("uuid")
                         .HasColumnName("participant_id");
@@ -1407,6 +1411,11 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("academic_year");
 
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
                     b.Property<int?>("Course")
                         .HasColumnType("integer")
                         .HasColumnName("course");
@@ -1423,7 +1432,7 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("end_date");
 
-                    b.Property<Guid>("GroupId")
+                    b.Property<Guid?>("GroupId")
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
 
@@ -1439,6 +1448,10 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                     b.Property<Guid?>("PracticeTypeId")
                         .HasColumnType("uuid")
                         .HasColumnName("practice_type_id");
+
+                    b.Property<Guid?>("ProfessionalModuleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("professional_module_id");
 
                     b.Property<string>("ProfessionalModule")
                         .HasColumnType("text")
@@ -1471,6 +1484,8 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
 
                     b.HasIndex("PracticeTypeId");
 
+                    b.HasIndex("ProfessionalModuleId");
+
                     b.HasIndex("TeacherId");
 
                     b.HasIndex("StartDate", "EndDate");
@@ -1481,6 +1496,31 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
 
                             t.HasCheckConstraint("ck_practices_status", "\"status\" IN ('draft', 'planned', 'active', 'completed', 'cancelled')");
                         });
+                });
+
+            modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.PracticeGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<Guid>("PracticeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("practice_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("PracticeId", "GroupId")
+                        .IsUnique();
+
+                    b.ToTable("practice_groups", (string)null);
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.PracticeCatalogItem", b =>
@@ -1643,6 +1683,11 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("course");
 
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
+
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
@@ -1680,10 +1725,16 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("semester");
 
+                    b.Property<Guid?>("TeacherId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("teacher_id");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PracticeId", "Order")
                         .IsUnique();
+
+                    b.HasIndex("TeacherId");
 
                     b.ToTable("practice_stages", null, t =>
                         {
@@ -1770,6 +1821,11 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("code");
 
                     b.Property<string>("Description")
                         .HasColumnType("text")
@@ -1884,6 +1940,31 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("specialties", (string)null);
+                });
+
+            modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.StageGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<Guid>("StageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stage_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("StageId", "GroupId")
+                        .IsUnique();
+
+                    b.ToTable("stage_groups", (string)null);
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.Student", b =>
@@ -2413,6 +2494,11 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasForeignKey("StageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.StudentGroup", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedGroupId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.Practice", b =>
@@ -2425,18 +2511,37 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                     b.HasOne("PracticeManager.Staff.Domain.Entities.StudentGroup", null)
                         .WithMany()
                         .HasForeignKey("GroupId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("PracticeManager.Staff.Domain.Entities.PracticeType", null)
                         .WithMany()
                         .HasForeignKey("PracticeTypeId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.ProfessionalModule", null)
+                        .WithMany()
+                        .HasForeignKey("ProfessionalModuleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("PracticeManager.Staff.Domain.Entities.Teacher", null)
                         .WithMany()
                         .HasForeignKey("TeacherId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.PracticeGroup", b =>
+                {
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.StudentGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.Practice", null)
+                        .WithMany()
+                        .HasForeignKey("PracticeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.PracticeCatalogItem", b =>
@@ -2505,6 +2610,11 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .HasForeignKey("PracticeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.Teacher", null)
+                        .WithMany()
+                        .HasForeignKey("TeacherId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.PracticeTask", b =>
@@ -2546,6 +2656,21 @@ namespace PracticeManager.Staff.Infrastructure.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SpecialtyId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.StageGroup", b =>
+                {
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.StudentGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("PracticeManager.Staff.Domain.Entities.PracticeStage", null)
+                        .WithMany()
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("PracticeManager.Staff.Domain.Entities.Student", b =>

@@ -38,10 +38,10 @@ public sealed class ExternalApiStubHandler(IServiceScopeFactory scopes, string s
                 student.FullNameDative, student.FullNameGenitive, student.StudentNumber, student.Phone, student.Email,
                 g.Id, g.Name, g.AdmissionYear, g.GraduationYear, g.SpecialtyId, g.Specialty!.Code, g.Specialty.Name);
             var plans = participants.Select(p => new AcademicPracticePlan(p.Id, p.PracticeId, p.Practice!.Name,
-                p.Practice.PracticeType!.Name, p.Practice.Module?.Code ?? "", p.Practice.Module?.Name ?? "",
-                p.Practice.StartDate, p.Practice.EndDate, p.Practice.Hours,
-                p.Practice.Stages.Where(s => !s.IsArchived).Select(s => new AcademicStageInput(s.Id, s.Order, s.Name, s.Course, s.Semester,
-                    s.PlannedStart, s.PlannedEnd, s.PlannedHours)).ToList())).ToList();
+                p.Practice.PracticeType?.Name ?? "", p.Practice.Module?.Code ?? "", p.Practice.Module?.Name ?? "",
+                p.Practice.StartDate, p.Practice.EndDate, p.Practice.Hours ?? 0,
+                p.Practice.Stages.Where(s => !s.IsArchived).Select(s => new AcademicStageInput(s.Id, s.Order, s.Name, s.Course ?? 0, s.Semester ?? 0,
+                    s.PlannedStart, s.PlannedEnd, s.PlannedHours ?? 0)).ToList())).ToList();
             return Json(new AcademicStudentSnapshot(studentId, profile, plans));
         }
         if (source == "Teacher" && segments[4] == "teaching-snapshot")
@@ -50,11 +50,11 @@ public sealed class ExternalApiStubHandler(IServiceScopeFactory scopes, string s
             {
                 var detail = StudentWorkspaceService.BuildDetail(p, DateOnly.FromDateTime(DateTime.UtcNow));
                 return new TeacherParticipantState(p.Id, StatusLabels.CamelCase(p.Practice!.Status), p.CurrentStageId,
-                    p.StageProgress.Where(s => s.Stage?.IsArchived != true).Select(s => new TeacherStageInput(s.StageId, StatusLabels.CamelCase(s.Status), s.CompletedHours)).ToList(),
-                    detail.Organization, new ExternalTeacherProfile(p.Practice.TeacherId, p.Practice.Teacher!.LastName,
+                    p.StageProgress.Where(s => s.Stage?.IsArchived != true).Select(s => new TeacherStageInput(s.StageId, StatusLabels.CamelCase(s.Status), s.CompletedHours ?? 0)).ToList(),
+                    detail.Organization, new ExternalTeacherProfile(p.Practice.TeacherId ?? Guid.Empty, p.Practice.Teacher!.LastName,
                         p.Practice.Teacher.FirstName, p.Practice.Teacher.MiddleName, p.Practice.Teacher.Position, p.Practice.Teacher.Phone),
                     detail.OrganizationSupervisor, detail.Assignment, detail.Assessment,
-                    p.Tasks.Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline, StatusLabels.CamelCase(t.Status),
+                    p.Tasks.Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline ?? default, StatusLabels.CamelCase(t.Status),
                         StatusLabels.Task(t.Status), t.TeacherComment, t.IsGroup)).ToList(),
                     p.Documents.Where(d => d.DeletedAt == null).Select(d => new TeacherDocumentState(d.Id, d.CurrentVersion?.VersionNumber,
                         StatusLabels.CamelCase(d.Status), StatusLabels.CamelCase(d.PrintStatus), d.DueDate,

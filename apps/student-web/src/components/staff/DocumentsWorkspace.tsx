@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Download, RotateCcw, Upload } from "lucide-react";
@@ -14,15 +14,24 @@ import { Modal, Pill, StaffState, StaffTitle, useStaffAction } from "./StaffUI";
 
 export function DocumentsWorkspace({
   participantId,
+  studentId,
+  embedded = false,
 }: {
   participantId?: string;
+  studentId?: string;
+  embedded?: boolean;
 }) {
   const query = useWorkspace();
   return (
     <>
       <StaffState loading={query.isPending} error={query.error} />
       {query.data && (
-        <DocumentsContent data={query.data} participantId={participantId} />
+        <DocumentsContent
+          data={query.data}
+          participantId={participantId}
+          studentId={studentId}
+          embedded={embedded}
+        />
       )}
     </>
   );
@@ -31,18 +40,32 @@ export function DocumentsWorkspace({
 function DocumentsContent({
   data,
   participantId,
+  studentId,
+  embedded,
 }: {
   data: Workspace;
   participantId?: string;
+  studentId?: string;
+  embedded: boolean;
 }) {
   const params = useSearchParams(),
     router = useRouter(),
+    pathname = usePathname(),
     action = useStaffAction();
-  const [category, setCategory] = useState("");
+  const participantMode = Boolean(participantId);
+  const studentMode = Boolean(studentId);
+  const scopedMode = participantMode || studentMode;
+  const studentParticipantIds = studentMode
+    ? data.participants
+        .filter((participant) => participant.studentId === studentId)
+        .map((participant) => String(participant.id))
+    : [];
   const [group, setGroup] = useState(""),
     [practice, setPractice] = useState(""),
+    [practiceType, setPracticeType] = useState(""),
     [stage, setStage] = useState(params.get("stageId") ?? ""),
     [status, setStatus] = useState(params.get("status") ?? ""),
+    [type, setType] = useState(params.get("type") ?? ""),
     [search, setSearch] = useState(""),
     [sort, setSort] = useState("name");
   const [selected, setSelected] = useState<string[]>([]),
@@ -50,28 +73,29 @@ function DocumentsContent({
     [comment, setComment] = useState("");
   const person = data.participants.find((p) => p.id === participantId);
   const all = data.documents.filter(
-    (d) => !participantId || d.participantId === participantId,
+    (document) =>
+      (!participantId || document.participantId === participantId) &&
+      (!studentId || studentParticipantIds.includes(String(document.participantId))),
   );
   const categories = Array.from(
     new Set(all.map((d) => String(d.documentTypeId))),
   );
-  const active = categories.includes(category) ? category : categories[0];
+  const typeName = (id: unknown) =>
+    String(data.documentTypes.find((t) => t.id === id)?.name ?? "—");
   const filtered = all.filter(
     (d) =>
-      (!group || d.groupId === group) &&
-      (!practice || d.practiceId === practice) &&
+      (scopedMode || !group || d.groupId === group) &&
+      (scopedMode || !practice || d.practiceId === practice) &&
+      (!practiceType || d.practiceTypeId === practiceType) &&
       (!stage || d.practiceStageId === stage) &&
       (!status || d.status === status) &&
+      (!type || d.documentTypeId === type) &&
       (!search ||
-        `${d.studentName} ${d.name}`
+        `${d.studentName} ${d.name} ${typeName(d.documentTypeId)}`
           .toLocaleLowerCase()
           .includes(search.toLocaleLowerCase())),
   );
-  const rows = (
-    participantId
-      ? filtered
-      : filtered.filter((d) => d.documentTypeId === active)
-  ).sort((a, b) =>
+  const rows = filtered.sort((a, b) =>
     String(
       sort === "dueDate"
         ? a.dueDate
@@ -96,21 +120,42 @@ function DocumentsContent({
   const reset = () => setSelected([]);
   return (
     <>
-      {participantId && (
-        <Link className="staff-back" href={`/staff/practices?stageId=${stage}`}>
+      {!embedded && participantId && (
+        <button
+          type="button"
+          className="staff-back"
+          onClick={() => {
+            let previous = "";
+            try {
+              const stack: string[] = JSON.parse(
+                sessionStorage.getItem("staff:history") ?? "[]",
+              );
+              previous =
+                [...stack].reverse().find((path) => path !== pathname) ?? "";
+            } catch {
+              /* ignore */
+            }
+            if (previous) router.back();
+            else router.push(`/staff/practices?stageId=${stage}`);
+          }}
+        >
           К списку студентов
-        </Link>
+        </button>
       )}
-      <StaffTitle
-        title={
-          participantId
-            ? String(person?.studentName ?? "Документы студента")
-            : "Документы"
-        }
-        subtitle={
-          participantId ? "Документы выбранного периода практики" : undefined
-        }
-      />
+      {!embedded && (
+        <StaffTitle
+          title={
+            participantId
+              ? String(person?.studentName ?? "Документы студента")
+              : "Документы"
+          }
+          subtitle={
+            participantId
+              ? "Комплект документов студента по всем практикам"
+              : undefined
+          }
+        />
+      )}
       {!participantId && (
         <details className="period-template-disclosure">
           <summary>Шаблоны для студентов</summary>
@@ -118,50 +163,94 @@ function DocumentsContent({
         </details>
       )}
       <div className="staff-toolbar">
-        <input
-          className="input period-search"
-          aria-label="Поиск документов и студентов"
-          placeholder="Поиск по ФИО или документу"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            reset();
-          }}
-        />
+        {!scopedMode && (
+          <input
+            className="input period-search"
+            aria-label="Поиск документов и студентов"
+            placeholder="Поиск по ФИО, названию или виду документа"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              reset();
+            }}
+          />
+        )}
         <select
           className="input staff-filter"
-          aria-label="Группа"
-          value={group}
+          aria-label="Вид документа"
+          value={type}
           onChange={(e) => {
-            setGroup(e.target.value);
+            setType(e.target.value);
             reset();
           }}
         >
-          <option value="">Все группы</option>
-          {data.groups.map((g) => (
-            <option key={g.id} value={g.id}>
-              {String(g.name)}
-            </option>
-          ))}
+          <option value="">Все виды</option>
+          {categories
+            .slice()
+            .sort((a, b) => typeName(a).localeCompare(typeName(b), "ru"))
+            .map((id) => (
+              <option key={id} value={id}>
+                {typeName(id)}
+              </option>
+            ))}
         </select>
-        <select
-          className="input staff-filter"
-          aria-label="Практика"
-          value={practice}
-          onChange={(e) => {
-            setPractice(e.target.value);
-            setStage("");
-            reset();
-          }}
-        >
-          <option value="">Все практики</option>
-          {data.practices.map((p) => (
-            <option key={p.id} value={p.id}>
-              {String(p.professionalModule)} · {String(p.name)} ·{" "}
-              {groupName(data, p.groupId)}
-            </option>
-          ))}
-        </select>
+        {!scopedMode && (
+          <>
+            <select
+              className="input staff-filter"
+              aria-label="Группа"
+              value={group}
+              onChange={(e) => {
+                setGroup(e.target.value);
+                reset();
+              }}
+            >
+              <option value="">Все группы</option>
+              {data.groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {String(g.name)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input staff-filter"
+              aria-label="Практика"
+              value={practice}
+              onChange={(e) => {
+                setPractice(e.target.value);
+                setStage("");
+                reset();
+              }}
+            >
+              <option value="">Все практики</option>
+              {data.practices.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {String(p.professionalModule)} · {String(p.name)} ·{" "}
+                  {groupName(data, p.groupId)}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {scopedMode && (
+          <select
+            className="input staff-filter"
+            aria-label="Вид практики"
+            value={practiceType}
+            onChange={(e) => {
+              setPracticeType(e.target.value);
+              setStage("");
+              reset();
+            }}
+          >
+            <option value="">Все виды практик</option>
+            {data.practiceTypes.map((practiceTypeRow) => (
+              <option key={practiceTypeRow.id} value={practiceTypeRow.id}>
+                {String(practiceTypeRow.name)}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           className="input staff-filter"
           aria-label="Этап"
@@ -174,12 +263,23 @@ function DocumentsContent({
           <option value="">Все этапы</option>
           {data.stages
             .filter((s) => !practice || s.practiceId === practice)
+            .filter(
+              (s) =>
+                !practiceType ||
+                data.practices.find((p) => p.id === s.practiceId)
+                  ?.practiceTypeId === practiceType,
+            )
             .map((s) => (
               <option key={s.id} value={s.id}>
-                {String(s.code)} ·{" "}
-                {groupName(
-                  data,
-                  data.practices.find((p) => p.id === s.practiceId)?.groupId,
+                {String(s.code)}
+                {!scopedMode && (
+                  <>
+                    {" · "}
+                    {groupName(
+                      data,
+                      data.practices.find((p) => p.id === s.practiceId)?.groupId,
+                    )}
+                  </>
                 )}
               </option>
             ))}
@@ -206,51 +306,14 @@ function DocumentsContent({
           onChange={(e) => setSort(e.target.value)}
         >
           <option value="name">По ФИО</option>
-          <option value="group">По группе</option>
+          {!scopedMode && <option value="group">По группе</option>}
           <option value="dueDate">По сроку сдачи</option>
         </select>
       </div>
-      <div className={participantId ? "" : "document-category-layout"}>
-        {!participantId && (
-          <nav
-            className="document-categories"
-            aria-label="Категории документов"
-          >
-            {categories.map((id) => (
-              <button
-                key={id}
-                aria-pressed={id === active}
-                onClick={() => {
-                  setCategory(id);
-                  reset();
-                }}
-              >
-                <span>
-                  {String(all.find((d) => d.documentTypeId === id)?.name)}
-                </span>
-                <span>
-                  {
-                    filtered.filter(
-                      (d) =>
-                        d.documentTypeId === id && d.status === "submitted",
-                    ).length
-                  }
-                </span>
-              </button>
-            ))}
-          </nav>
-        )}
+      <div>
         <div className="min-w-0">
           <div className="staff-section-heading">
-            <h2>
-              {participantId
-                ? "Документы"
-                : String(
-                    all.find((d) => d.documentTypeId === active)?.name ??
-                      "Документы",
-                  )}{" "}
-              · {rows.length}
-            </h2>
+            <h2>Документы · {rows.length}</h2>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[12px] text-muted">
                 Выбрано: {selection.length}
@@ -299,7 +362,8 @@ function DocumentsContent({
                       }
                     />
                   </th>
-                  <th>{participantId ? "Документ" : "Студент"}</th>
+                  <th>{participantId ? "Документ" : "Студент / документ"}</th>
+                  <th>Вид</th>
                   <th>Группа / этап</th>
                   <th>Статус</th>
                   <th>Срок сдачи</th>
@@ -365,7 +429,13 @@ function DocumentsContent({
                       >
                         {String(participantId ? d.name : d.studentName)}
                       </Link>
+                      {!participantId && (
+                        <div className="mt-0.5 text-[12px] text-muted">
+                          {String(d.name)}
+                        </div>
+                      )}
                     </td>
+                    <td>{typeName(d.documentTypeId)}</td>
                     <td>
                       {groupName(data, d.groupId)}
                       <span className="block text-[12px] text-muted">
@@ -505,7 +575,7 @@ function PracticeTemplates({ data }: { data: Workspace }) {
           <input
             type="file"
             className="hidden"
-            accept=".pdf,.docx"
+            accept=".docx"
             ref={input}
             onChange={async (e) => {
               const file = e.target.files?.[0];

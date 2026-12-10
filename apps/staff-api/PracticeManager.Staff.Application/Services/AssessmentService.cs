@@ -47,8 +47,9 @@ public sealed class AssessmentService : IAssessmentService
         if (filters.TryGetValue("teacherId", out var teacher) && Guid.TryParse(teacher, out var tid) && _user.IsAdmin)
             query = query.Where(a => _db.Practices.Any(p => p.TeacherId == tid
                 && _db.PracticeParticipants.Any(part => part.Id == a.ParticipantId && part.PracticeId == p.Id)));
-        if (filters.TryGetValue("result", out var result) && !string.IsNullOrWhiteSpace(result))
-            query = query.Where(a => a.Result.ToString() == result);
+        if (filters.TryGetValue("result", out var result) && !string.IsNullOrWhiteSpace(result) &&
+            Enum.TryParse<AssessmentResult>(result, ignoreCase: true, out var parsedResult))
+            query = query.Where(a => a.Result == parsedResult);
         if (filters.TryGetValue("dateFrom", out var from) && DateOnly.TryParse(from, out var df)) query = query.Where(a => a.AssessedAt != null && DateOnly.FromDateTime(a.AssessedAt.Value.DateTime) >= df);
         if (filters.TryGetValue("dateTo", out var to) && DateOnly.TryParse(to, out var dt)) query = query.Where(a => a.AssessedAt != null && DateOnly.FromDateTime(a.AssessedAt.Value.DateTime) <= dt);
         var total = await query.CountAsync(cancellationToken);

@@ -22,6 +22,9 @@ public interface IReferenceService
     Task<object> GetCollegeSettingsAsync(CancellationToken cancellationToken = default);
     Task<object> UpdateCollegeSettingsAsync(JsonElement body, CancellationToken cancellationToken = default);
     Task<object> GetContextAsync(string entity, Guid id, CancellationToken cancellationToken = default);
+    Task<object> GetGroupStudentsAsync(Guid groupId, CancellationToken cancellationToken = default);
+    Task<object> AddGroupStudentsAsync(Guid groupId, IReadOnlyList<Guid> studentIds, CancellationToken cancellationToken = default);
+    Task RemoveGroupStudentAsync(Guid groupId, Guid studentId, CancellationToken cancellationToken = default);
 }
 
 public interface ICurriculumService
@@ -59,6 +62,15 @@ public interface IPracticeService
     Task<object> AddStageAsync(Guid practiceId, JsonElement body, CancellationToken cancellationToken = default);
     Task<object> UpdateStageAsync(Guid practiceId, Guid stageId, JsonElement body, CancellationToken cancellationToken = default);
     Task DeleteStageAsync(Guid practiceId, Guid stageId, CancellationToken cancellationToken = default);
+    Task<object> GetPracticeGroupsAsync(Guid practiceId, CancellationToken cancellationToken = default);
+    Task<object> AddPracticeGroupsAsync(Guid practiceId, IReadOnlyList<Guid> groupIds, CancellationToken cancellationToken = default);
+    Task RemovePracticeGroupAsync(Guid practiceId, Guid groupId, CancellationToken cancellationToken = default);
+    Task<object> GetStageGroupsAsync(Guid stageId, CancellationToken cancellationToken = default);
+    Task<object> AddStageGroupsAsync(Guid stageId, IReadOnlyList<Guid> groupIds, CancellationToken cancellationToken = default);
+    Task RemoveStageGroupAsync(Guid stageId, Guid groupId, CancellationToken cancellationToken = default);
+    Task<object> GetStageParticipantsAsync(Guid stageId, CancellationToken cancellationToken = default);
+    Task<object> AddStageParticipantsAsync(Guid stageId, IReadOnlyList<Guid> participantIds, IReadOnlyList<Guid> studentIds, CancellationToken cancellationToken = default);
+    Task RemoveStageParticipantAsync(Guid stageId, Guid participantId, CancellationToken cancellationToken = default);
     Task<object> SetParticipantStageAsync(Guid participantId, Guid stageId, string status, CancellationToken cancellationToken = default);
     Task<object> GetReadinessAsync(Guid practiceId, CancellationToken cancellationToken = default);
     Task<PagedResult<object>> ListContractsAsync(Guid practiceId, Paging paging, CancellationToken cancellationToken = default);
@@ -102,6 +114,7 @@ public interface IDocumentTemplateService
     Task<object> GetAsync(Guid id, CancellationToken cancellationToken = default);
     Task<object> CreateAsync(byte[] content, string fileName, JsonElement metadata, CancellationToken cancellationToken = default);
     Task<object> UpdateAsync(Guid id, JsonElement body, CancellationToken cancellationToken = default);
+    Task<object> ReplaceFileAsync(Guid id, byte[] content, string fileName, CancellationToken cancellationToken = default);
     Task DeleteAsync(Guid id, CancellationToken cancellationToken = default);
     Task<object> ActivateAsync(Guid id, CancellationToken cancellationToken = default);
     Task<StoredFile> DownloadAsync(Guid id, CancellationToken cancellationToken = default);

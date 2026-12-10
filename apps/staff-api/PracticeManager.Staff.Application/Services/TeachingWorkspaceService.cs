@@ -193,20 +193,21 @@ public sealed class TeachingWorkspaceService(IAppDbContext db, ICurrentUser user
     {
         var task = await db.Tasks.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw Errors.NotFound("Задание не найдено");
         if (task.ParticipantId is not { } participantId) throw Errors.NotFound("Участник задания не найден");
-        await ParticipantAsync(participantId, ct);
+        var participant = await ParticipantAsync(participantId, ct);
         if (!Enum.TryParse<PracticeManager.Staff.Domain.Enums.TaskStatus>(status, out var target) || !Enum.IsDefined(target)) throw Errors.BadRequest("Недопустимый статус задания");
-        if (target is PracticeManager.Staff.Domain.Enums.TaskStatus.accepted or PracticeManager.Staff.Domain.Enums.TaskStatus.returned) throw Errors.Conflict("Для решения проверки используйте review с комментарием");
-        var allowed = task.Status switch
-        {
-            PracticeManager.Staff.Domain.Enums.TaskStatus.assigned => target == PracticeManager.Staff.Domain.Enums.TaskStatus.inProgress,
-            PracticeManager.Staff.Domain.Enums.TaskStatus.inProgress => target == PracticeManager.Staff.Domain.Enums.TaskStatus.submitted,
-            PracticeManager.Staff.Domain.Enums.TaskStatus.returned => target == PracticeManager.Staff.Domain.Enums.TaskStatus.inProgress,
-            _ => false
-        };
-        if (!allowed) throw Errors.Conflict("Переход статуса задания запрещён");
+        if (target is PracticeManager.Staff.Domain.Enums.TaskStatus.accepted or PracticeManager.Staff.Domain.Enums.TaskStatus.returned)
+            throw Errors.Conflict("Для решения проверки используйте review с комментарием");
         task.Status = target;
+        var student = await db.Students.FirstOrDefaultAsync(s => s.Id == participant.StudentId, ct);
+        if (student is not null)
+            db.Notifications.Add(new Notification
+            {
+                Id = Guid.NewGuid(), StudentId = student.Id, Title = "Статус задания изменён",
+                Message = $"Задание «{task.Title}»: {StatusLabels.Get(target)}.", Link = "/tasks",
+                CreatedAt = clock.GetUtcNow()
+            });
         await db.SaveChangesAsync(ct);
-        return new { ok = true, task.Id, task.Status };
+        return new { ok = true, task.Id, task.Status, statusLabel = StatusLabels.Get(task.Status) };
     }
 }
 

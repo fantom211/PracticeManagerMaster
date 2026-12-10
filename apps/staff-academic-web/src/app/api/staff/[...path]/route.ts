@@ -9,7 +9,8 @@ async function handler(request: NextRequest, context: Context) {
   if (!resources.has(path[0]) || path.some(p => !/^[a-zA-Z0-9-]+$/.test(p))) return NextResponse.json({ detail: "Маршрут не найден" }, { status: 404 });
   if (request.method !== "GET" && request.method !== "HEAD") {
     const origin = request.headers.get("origin");
-    if (origin && origin !== request.nextUrl.origin) return NextResponse.json({ detail: "Источник запроса не разрешён" }, { status: 403 });
+    const requestOrigin = `${request.headers.get("x-forwarded-proto") ?? "http"}://${request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host}`;
+    if (origin && origin !== requestOrigin && origin !== request.nextUrl.origin) return NextResponse.json({ detail: "Источник запроса не разрешён" }, { status: 403 });
   }
   const base = (process.env.STAFF_BACKEND_URL ?? "http://127.0.0.1:5081").replace(/\/+$/, "");
   const route = path.join("/");
@@ -24,7 +25,11 @@ async function handler(request: NextRequest, context: Context) {
   try {
     if (!login) {
       const me = await fetch(`${base}/api/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(10000) });
-      if (!me.ok) return NextResponse.json({ detail: "Сессия истекла. Войдите повторно" }, { status: 401 });
+      if (!me.ok) {
+        const response = NextResponse.json({ detail: "Сессия истекла. Войдите в кабинет заново" }, { status: 401 });
+        response.cookies.set(cookieName, "", { httpOnly: true, path: "/", maxAge: 0, sameSite: "lax" });
+        return response;
+      }
       const user = await me.json();
       if (user.role !== "admin") return NextResponse.json({ detail: "Кабинет доступен только учебной части" }, { status: 403 });
     }

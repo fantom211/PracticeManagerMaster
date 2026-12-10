@@ -127,8 +127,9 @@ public sealed class ExternalWorkspaceSynchronizer(AppDbContext db, AcademicApiCl
             progress.CompletedHours = item.CompletedHours;
             progress.CompletedAt = progress.Status == StageStatus.Completed ? progress.CompletedAt ?? DateTimeOffset.UtcNow : null;
         }
-        participant.ProgressPercent = participant.Practice.Hours > 0
-            ? Math.Clamp((int)Math.Round(participant.StageProgress.Where(s => s.Stage?.IsArchived != true).Sum(s => (double)s.CompletedHours) * 100 / participant.Practice.Hours), 0, 100)
+        var plannedPracticeHours = participant.Practice.Hours ?? 0;
+        participant.ProgressPercent = plannedPracticeHours > 0
+            ? Math.Clamp((int)Math.Round(participant.StageProgress.Where(s => s.Stage?.IsArchived != true).Sum(s => (double)(s.CompletedHours ?? 0)) * 100 / plannedPracticeHours), 0, 100)
             : 0;
         participant.Organization!.Name = source.Organization.Name;
         participant.Organization.ActualAddress = source.Organization.Address;

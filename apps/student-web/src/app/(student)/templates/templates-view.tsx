@@ -13,7 +13,6 @@ import { Card } from "@/components/ui";
 import { PracticeContextChip } from "@/components/PracticeSelector";
 import { api, errorMessage, queryKeys } from "@/lib/api";
 import { usePracticeContext } from "@/lib/use-practice-context";
-import type { DocumentTemplate } from "@/lib/types";
 
 export function TemplatesView() {
   const {
@@ -25,22 +24,10 @@ export function TemplatesView() {
     queryKey: queryKeys.templateList(selectedId ?? undefined),
     queryFn: () => api.templates(selectedId ?? undefined),
   });
-  const shared = useQuery({
-    queryKey: ["shared-templates"],
-    queryFn: async () => {
-      const response = await fetch("/api/staff/shared-templates");
-      if (!response.ok)
-        throw new Error("Не удалось загрузить шаблоны сотрудников.");
-      return response.json() as Promise<DocumentTemplate[]>;
-    },
-  });
 
   const templates = useMemo(
-    () =>
-      [...(query.data ?? []), ...(shared.data ?? [])].filter(
-        (template) => template.isActive !== false,
-      ),
-    [query.data, shared.data],
+    () => (query.data ?? []).filter((template) => template.isActive !== false),
+    [query.data],
   );
 
   return (
@@ -57,15 +44,6 @@ export function TemplatesView() {
           ) : undefined
         }
       />
-      {shared.isError && (
-        <div className="p-3">
-          <ErrorState
-            message={shared.error.message}
-            onRetry={() => void shared.refetch()}
-          />
-        </div>
-      )}
-
       <Card className="p-0">
         {query.isError ? (
           <div className="p-5">

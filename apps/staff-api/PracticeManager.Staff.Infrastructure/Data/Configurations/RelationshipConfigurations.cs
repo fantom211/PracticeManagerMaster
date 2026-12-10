@@ -14,9 +14,18 @@ internal static class RelationshipConfigurations
         m.Entity<Practice>().HasOne<StudentGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<Practice>().HasOne<Teacher>().WithMany().HasForeignKey(x => x.TeacherId).OnDelete(DeleteBehavior.SetNull);
         m.Entity<Practice>().HasOne<PracticeType>().WithMany().HasForeignKey(x => x.PracticeTypeId).OnDelete(DeleteBehavior.SetNull);
+        m.Entity<Practice>().HasOne<ProfessionalModule>().WithMany().HasForeignKey(x => x.ProfessionalModuleId).OnDelete(DeleteBehavior.SetNull);
         m.Entity<Practice>().HasOne<CurriculumPractice>().WithMany().HasForeignKey(x => x.CurriculumPracticeId).OnDelete(DeleteBehavior.SetNull);
+        m.Entity<PracticeGroup>().HasOne<Practice>().WithMany().HasForeignKey(x => x.PracticeId).OnDelete(DeleteBehavior.Cascade);
+        m.Entity<PracticeGroup>().HasOne<StudentGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<PracticeGroup>().HasIndex(x => new { x.PracticeId, x.GroupId }).IsUnique();
+        m.Entity<StageGroup>().HasOne<PracticeStage>().WithMany().HasForeignKey(x => x.StageId).OnDelete(DeleteBehavior.Cascade);
+        m.Entity<StageGroup>().HasOne<StudentGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        m.Entity<StageGroup>().HasIndex(x => new { x.StageId, x.GroupId }).IsUnique();
+        m.Entity<ParticipantStage>().HasOne<StudentGroup>().WithMany().HasForeignKey(x => x.AssignedGroupId).OnDelete(DeleteBehavior.SetNull);
 
         m.Entity<PracticeStage>().HasOne<Practice>().WithMany().HasForeignKey(x => x.PracticeId).OnDelete(DeleteBehavior.Cascade);
+        m.Entity<PracticeStage>().HasOne<Teacher>().WithMany().HasForeignKey(x => x.TeacherId).OnDelete(DeleteBehavior.SetNull);
         m.Entity<PracticeParticipant>().HasOne<Practice>().WithMany().HasForeignKey(x => x.PracticeId).OnDelete(DeleteBehavior.Cascade);
         m.Entity<PracticeParticipant>().HasOne<Student>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         m.Entity<PracticeParticipant>().HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.SetNull);

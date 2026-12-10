@@ -35,6 +35,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 
 builder.Services.AddScoped<CurrentStudentProvider>();
+builder.Services.AddScoped<TeacherNotificationWriter>();
 builder.Services.AddSingleton<FileStorage>();
 builder.Services.AddSingleton<DocxTemplateRenderer>();
 builder.Services.AddSingleton<DocumentStatusPolicy>();

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
@@ -78,6 +78,22 @@ export function StaffShell({ children }: { children: ReactNode }) {
     router = useRouter(),
     queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (pathname === "/staff/login") return;
+    try {
+      const raw = sessionStorage.getItem("staff:history");
+      const stack: string[] = raw ? JSON.parse(raw) : [];
+      if (stack[stack.length - 1] !== pathname) {
+        stack.push(pathname);
+        sessionStorage.setItem(
+          "staff:history",
+          JSON.stringify(stack.slice(-30)),
+        );
+      }
+    } catch {
+      /* session storage can be unavailable */
+    }
+  }, [pathname]);
   const query = useQuery({
     queryKey: ["staff", "me"],
     queryFn: () => staffRequest<StaffUser>("auth/me"),
@@ -186,9 +202,6 @@ export function StaffShell({ children }: { children: ReactNode }) {
               <span className="font-semibold">
                 {current?.label ?? "Кабинет сотрудника"}
               </span>
-              {user.mode === "mock" && (
-                <span className="staff-demo-badge">Демо</span>
-              )}
             </div>
             <Link href="/staff/profile" className="staff-account">
               <span className="hidden text-right sm:block">

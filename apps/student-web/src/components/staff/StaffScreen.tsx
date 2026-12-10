@@ -55,13 +55,6 @@ export function StaffScreen() {
     return <PracticeWorkspace practiceId={id} />;
   if (section === "documents" && !id)
     return <DocumentsWorkspace key={search.toString()} />;
-  if (section === "participants" && id && search.get("tab") === "documents")
-    return (
-      <DocumentsWorkspace
-        key={`${id}:${search.toString()}`}
-        participantId={id}
-      />
-    );
   if (section === "dashboard") return <Dashboard />;
   if (section === "catalogs") return <Catalogs />;
   if (section === "reports") return <Reports />;
@@ -88,6 +81,7 @@ export function StaffScreen() {
 
 function Dashboard() {
   const user = useStaffUser();
+  const [allDeadlines, setAllDeadlines] = useState(false);
   const q = useQuery({
     queryKey: ["staff", "dashboard"],
     queryFn: () =>
@@ -236,31 +230,85 @@ function Dashboard() {
                   <ArrowUpRight size={14} />
                 </Link>
               </div>
-              {q.data.deadlines.map((task) => (
-                <Link
-                  key={task.id}
-                  href={`/staff/documents/${task.id}`}
-                  className="staff-deadline-row"
-                >
-                  <span className="staff-deadline-date">
-                    {text(task.dueDate)}
-                    {String(task.dueDate) <
-                      new Date().toLocaleDateString("en-CA") && (
-                      <span className="block text-danger">Просрочено</span>
+              {(() => {
+                const today = new Date().toLocaleDateString("en-CA");
+                const deadlines = [...q.data.deadlines].sort((a, b) => {
+                  const aOverdue = String(a.dueDate) < today ? 0 : 1;
+                  const bOverdue = String(b.dueDate) < today ? 0 : 1;
+                  if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+                  return String(a.dueDate).localeCompare(String(b.dueDate));
+                });
+                const visible = allDeadlines ? deadlines : deadlines.slice(0, 5);
+                const tone = (dueDate: unknown) => {
+                  const due = String(dueDate ?? "");
+                  if (!due) return "";
+                  const days = Math.ceil(
+                    (new Date(due).getTime() - new Date(today).getTime()) /
+                      86400000,
+                  );
+                  if (days < 0) return "is-overdue";
+                  if (days <= 3) return "is-critical";
+                  if (days <= 7) return "is-warning";
+                  return "";
+                };
+                return (
+                  <>
+                    {visible.map((task) => {
+                      const rowTone = tone(task.dueDate);
+                      return (
+                      <Link
+                        key={task.id}
+                        href={`/staff/documents/${task.id}`}
+                        className={`staff-deadline-row ${rowTone}`}
+                      >
+                        <span className={`staff-deadline-date ${rowTone}`}>
+                          {text(task.dueDate)}
+                          {rowTone === "is-overdue" && (
+                            <span className="block text-danger">Просрочено</span>
+                          )}
+                          {rowTone === "is-critical" && (
+                            <span className="block staff-deadline-hot">Срочно</span>
+                          )}
+                          {rowTone === "is-warning" && (
+                            <span className="block staff-deadline-warm">Скоро</span>
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <strong>{String(task.name)}</strong>
+                          <span className="block text-[12px] text-muted">
+                            <Cell
+                              field="participantId"
+                              value={task.participantId}
+                              lookups={lookups.data}
+                            />
+                          </span>
+                        </span>
+                      </Link>
+                      );
+                    })}
+                    {deadlines.length > 5 && (
+                      <button
+                        type="button"
+                        className="staff-deadline-toggle"
+                        aria-expanded={allDeadlines}
+                        onClick={() => setAllDeadlines((value) => !value)}
+                      >
+                        <ChevronDown
+                          size={16}
+                          style={{
+                            transform: allDeadlines
+                              ? "rotate(180deg)"
+                              : undefined,
+                          }}
+                        />
+                        {allDeadlines
+                          ? "Свернуть"
+                          : `Показать все (${deadlines.length})`}
+                      </button>
                     )}
-                  </span>
-                  <span className="min-w-0">
-                    <strong>{String(task.name)}</strong>
-                    <span className="block text-[12px] text-muted">
-                      <Cell
-                        field="participantId"
-                        value={task.participantId}
-                        lookups={lookups.data}
-                      />
-                    </span>
-                  </span>
-                </Link>
-              ))}
+                  </>
+                );
+              })()}
             </section>
           </div>
         </>
@@ -301,7 +349,7 @@ function Catalogs() {
 }
 
 function Reports() {
-  const [report, setReport] = useState("practice-summary");
+  const [report, setReport] = useState("practices");
   const q = useQuery({
     queryKey: ["staff", "reports", report],
     queryFn: async () => toPage(await staffRequest(`reports/${report}`)),
@@ -317,7 +365,7 @@ function Reports() {
             download
           >
             <Download size={16} />
-            Выгрузить CSV
+            Выгрузить XLSX
           </a>
         }
       />
@@ -329,10 +377,11 @@ function Reports() {
           onChange={(e) => setReport(e.target.value)}
         >
           {[
-            ["practice-summary", "Сводка по практикам"],
-            ["missing-documents", "Невыполненные требования"],
-            ["placements", "Распределение студентов"],
-            ["assessments", "Ведомость оценок"],
+            ["practices", "Практики"],
+            ["students", "Студенты"],
+            ["documents", "Документы"],
+            ["organizations", "Организации"],
+            ["summary", "Общая сводка"],
           ].map(([value, label]) => (
             <option key={value} value={value}>
               {label}
@@ -349,26 +398,9 @@ function Reports() {
         <StaffTable
           rows={q.data.items}
           columns={
-            report === "missing-documents"
-              ? ["name", "participantId", "status"]
-              : report === "placements"
-                ? ["studentId", "practiceId", "organizationId", "status"]
-                : report === "assessments"
-                  ? ["participantId", "grade", "result", "assessedAt"]
-                  : [
-                      "name",
-                      "groupId",
-                      "students",
-                      "accepted",
-                      "submitted",
-                      "outstanding",
-                      "status",
-                    ]
-          }
-          href={
-            report === "practice-summary"
-              ? (r) => `/staff/practices/${r.id}`
-              : undefined
+            q.data.items.length > 0
+              ? Object.keys(q.data.items[0])
+              : ["Нет данных"]
           }
         />
       )}
@@ -379,6 +411,8 @@ function Reports() {
 function Groups() {
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<string[]>([]);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [addStudentsTo, setAddStudentsTo] = useState<Row | null>(null);
   const groups = useQuery({
     queryKey: ["staff", "groups"],
     queryFn: async () =>
@@ -412,22 +446,14 @@ function Groups() {
       return true;
     return peopleOf(group.id).length > 0;
   });
-  const allExpanded =
-    rows.length > 0 && rows.every((group) => expanded.includes(group.id));
   return (
     <>
       <StaffTitle
         title="Группы"
         actions={
-          <button
-            className="btn btn-secondary"
-            disabled={!rows.length}
-            onClick={() =>
-              setExpanded(allExpanded ? [] : rows.map((group) => group.id))
-            }
-          >
-            {allExpanded ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-            {allExpanded ? "Свернуть все" : "Развернуть все"}
+          <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+            <Plus size={16} />
+            Создать группу
           </button>
         }
       />
@@ -485,7 +511,7 @@ function Groups() {
                   {people.length}{" "}
                   {people.length === 1
                     ? "студент"
-                    : people.length < 5
+                    : people.length > 1 && people.length < 5
                       ? "студента"
                       : "студентов"}
                 </span>
@@ -493,6 +519,16 @@ function Groups() {
               </button>
               {open && (
                 <div className="group-students">
+                  <div className="group-students-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setAddStudentsTo(group)}
+                    >
+                      <Plus size={15} />
+                      Добавить студентов
+                    </button>
+                  </div>
                   {people.length ? (
                     people.map((student) => (
                       <Link
@@ -521,6 +557,51 @@ function Groups() {
           );
         })}
       </div>
+      {createOpen && (
+        <RecordForm
+          title="Создать группу"
+          path="groups"
+          fields={[
+            { key: "name", label: "Название группы", required: true },
+            {
+              key: "specialtyId",
+              label: "Специальность",
+              reference: "specialties",
+              type: "select",
+              required: true,
+            },
+            {
+              key: "admissionYear",
+              label: "Год набора",
+              type: "number",
+              required: true,
+            },
+            {
+              key: "graduationYear",
+              label: "Год выпуска",
+              type: "number",
+            },
+            { key: "educationForm", label: "Форма обучения" },
+          ]}
+          onClose={() => setCreateOpen(false)}
+        />
+      )}
+      {addStudentsTo && (
+        <RecordForm
+          title={`Добавить студентов · ${String(addStudentsTo.name)}`}
+          path={`groups/${addStudentsTo.id}/students`}
+          fields={[
+            {
+              key: "studentIds",
+              label: "Студенты",
+              type: "multiselect",
+              reference: "students",
+              required: true,
+            },
+          ]}
+          onClose={() => setAddStudentsTo(null)}
+        />
+      )}
     </>
   );
 }

@@ -19,7 +19,7 @@ public sealed class AssessmentsController : StaffControllerBase
     /// <summary>Gets a participant assessment or null.</summary>
     [HttpGet("api/v1/participants/{id:guid}/assessment")]
     public async Task<IActionResult> Get(Guid id, CancellationToken cancellationToken)
-        => Ok(await _service.GetAsync(id, cancellationToken));
+        => new JsonResult(await _service.GetAsync(id, cancellationToken));
 
     /// <summary>Creates or replaces a final assessment.</summary>
     [HttpPut("api/v1/participants/{id:guid}/assessment")]

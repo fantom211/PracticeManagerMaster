@@ -98,14 +98,25 @@ public sealed class DashboardService : IDashboardService
     public async Task<object> UpcomingDeadlinesAsync(CancellationToken cancellationToken = default)
     {
         var today = DateOnly.FromDateTime(_clock.GetUtcNow().DateTime);
-        var limit = today.AddDays(14);
         var participantIds = ScopedParticipantIds();
         var practiceIds = ScopedPracticeIds();
-        var tasks = await _db.Tasks.AsNoTracking().Where(t => t.ParticipantId != null && participantIds.Contains(t.ParticipantId.Value)
-                && t.Deadline != null && t.Deadline >= today && t.Deadline <= limit && t.Status != TaskStatus.accepted)
-            .OrderBy(t => t.Deadline).Select(t => new { t.Id, t.Title, t.Deadline, t.Status, participantId = t.ParticipantId!.Value }).ToListAsync(cancellationToken);
-        var practices = await _db.Practices.AsNoTracking().Where(p => practiceIds.Contains(p.Id) && p.EndDate >= today && p.EndDate <= limit)
-            .OrderBy(p => p.EndDate).Select(p => new { p.Id, p.Name, date = p.EndDate, status = p.Status.ToString() }).ToListAsync(cancellationToken);
-        return new { tasks, practices, generatedAt = _clock.GetUtcNow() };
+        var tasks = await _db.Tasks.AsNoTracking()
+            .Where(t => t.ParticipantId != null && participantIds.Contains(t.ParticipantId.Value)
+                && t.Deadline != null && t.Deadline >= today && t.Status != TaskStatus.accepted)
+            .OrderBy(t => t.Deadline).Take(50)
+            .Select(t => new { t.Id, t.Title, t.Deadline, t.Status, participantId = t.ParticipantId!.Value })
+            .ToListAsync(cancellationToken);
+        var documents = await _db.Documents.AsNoTracking()
+            .Where(d => participantIds.Contains(d.ParticipantId) && d.DeletedAt == null
+                && d.DueDate != null && d.DueDate >= today && d.Status != DocumentStatus.accepted)
+            .OrderBy(d => d.DueDate).Take(50)
+            .Select(d => new { d.Id, d.Name, d.DueDate, d.Status, d.ParticipantId, d.PracticeStageId })
+            .ToListAsync(cancellationToken);
+        var practiceRows = await _db.Practices.AsNoTracking()
+            .Where(p => practiceIds.Contains(p.Id) && p.EndDate >= today)
+            .OrderBy(p => p.EndDate).Take(20)
+            .Select(p => new { p.Id, p.Name, date = p.EndDate, p.Status }).ToListAsync(cancellationToken);
+        var practices = practiceRows.Select(p => new { p.Id, p.Name, p.date, status = p.Status.ToString() }).ToList();
+        return new { tasks, documents, practices, generatedAt = _clock.GetUtcNow() };
     }
 }

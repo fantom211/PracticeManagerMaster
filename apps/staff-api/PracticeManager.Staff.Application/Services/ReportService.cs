@@ -82,7 +82,9 @@ public sealed class ReportService : IReportService
             practicesQuery = practicesQuery.Where(p => p.AcademicYear == academicYear);
         if (filters.TryGetValue("groupId", out var group) && Guid.TryParse(group, out var gid)) practicesQuery = practicesQuery.Where(p => p.GroupId == gid);
         if (filters.TryGetValue("practiceTypeId", out var type) && Guid.TryParse(type, out var tid)) practicesQuery = practicesQuery.Where(p => p.PracticeTypeId == tid);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) practicesQuery = practicesQuery.Where(p => p.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<PracticeStatus>(status, ignoreCase: true, out var parsedStatus))
+            practicesQuery = practicesQuery.Where(p => p.Status == parsedStatus);
         if (filters.TryGetValue("teacherId", out var teacher) && Guid.TryParse(teacher, out var tea) && _user.IsAdmin) practicesQuery = practicesQuery.Where(p => p.TeacherId == tea);
         if (filters.TryGetValue("specialtyId", out var specialty) && Guid.TryParse(specialty, out var sid))
             practicesQuery = practicesQuery.Where(p => _db.StudentGroups.Any(g => g.Id == p.GroupId && g.SpecialtyId == sid));

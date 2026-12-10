@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using PracticeManager.Staff.Domain.Enums;
 
 namespace PracticeManager.Staff.Domain.Entities;
@@ -33,6 +34,10 @@ public class Student
     public string? StudentNumber { get; set; }
     public string? Phone { get; set; }
     public string? Email { get; set; }
+
+    [NotMapped]
+    public string FullName => string.Join(" ", new[] { LastName, FirstName, MiddleName }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
 }
 
 public class Teacher
@@ -47,6 +52,10 @@ public class Teacher
     public string? Telegram { get; set; }
     public string? WhatsApp { get; set; }
     public string? Vk { get; set; }
+
+    [NotMapped]
+    public string FullName => string.Join(" ", new[] { LastName, FirstName, MiddleName }
+        .Where(part => !string.IsNullOrWhiteSpace(part)));
 }
 
 public class Organization
@@ -88,6 +97,7 @@ public class Organization
 public class PracticeType
 {
     public Guid Id { get; set; }
+    public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
 }
@@ -95,9 +105,11 @@ public class PracticeType
 public class Practice
 {
     public Guid Id { get; set; }
-    public Guid GroupId { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public Guid? GroupId { get; set; }
     public Guid? TeacherId { get; set; }
     public Guid? PracticeTypeId { get; set; }
+    public Guid? ProfessionalModuleId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? ProfessionalModule { get; set; }
     public int? Course { get; set; }
@@ -110,10 +122,18 @@ public class Practice
     public string? AcademicYear { get; set; }
 }
 
+public class PracticeGroup
+{
+    public Guid Id { get; set; }
+    public Guid PracticeId { get; set; }
+    public Guid GroupId { get; set; }
+}
+
 public class PracticeStage
 {
     public Guid Id { get; set; }
     public Guid PracticeId { get; set; }
+    public string Code { get; set; } = string.Empty;
     public int Order { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
@@ -122,7 +142,15 @@ public class PracticeStage
     public int? Course { get; set; }
     public int? Semester { get; set; }
     public int? PlannedHours { get; set; }
+    public Guid? TeacherId { get; set; }
     public bool IsArchived { get; set; }
+}
+
+public class StageGroup
+{
+    public Guid Id { get; set; }
+    public Guid StageId { get; set; }
+    public Guid GroupId { get; set; }
 }
 
 public class PracticeParticipant
@@ -146,6 +174,7 @@ public class ParticipantStage
     public Guid Id { get; set; }
     public Guid ParticipantId { get; set; }
     public Guid StageId { get; set; }
+    public Guid? AssignedGroupId { get; set; }
     public StageStatus Status { get; set; } = StageStatus.notStarted;
     public DateTimeOffset? CompletedAt { get; set; }
     public int? CompletedHours { get; set; }

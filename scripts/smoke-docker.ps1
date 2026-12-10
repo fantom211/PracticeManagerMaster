@@ -40,7 +40,7 @@ Write-Host "`nContainers" -ForegroundColor Cyan
 Check 'compose services running' {
   $rows = docker compose ps --status running --format '{{.Service}}'
   $count = @($rows | Where-Object { $_ }).Count
-  if ($count -lt 5) { throw "running services: $count (expected >= 5)" }
+  if ($count -lt 4) { throw "running services: $count (expected >= 4)" }
   "services=$count"
 }
 
@@ -73,13 +73,18 @@ Check 'GET /api/me (proxy)' {
   if (-not $me.fullName) { throw 'no fullName in response' }
   $me.fullName
 }
-Check 'staff login (teacher, mock)' { (Login $teacherMail $teacherPass).Cookies.Count }
-Check 'staff workspace (mock)' {
+Check 'staff login (teacher)' { (Login $teacherMail $teacherPass).Cookies.Count }
+Check 'staff workspace (teacher)' {
   $s = Login $teacherMail $teacherPass
   $ws = Invoke-RestMethod "$portal/api/staff/workspace" -WebSession $s
   "practices=$($ws.practices.Count) periods=$($ws.stages.Count) documents=$($ws.documents.Count)"
 }
-Check 'staff login (academic, mock)' { (Login $adminMail $adminPass).Cookies.Count }
+Check 'staff lookups (teacher)' {
+  $s = Login $teacherMail $teacherPass
+  $lk = Invoke-RestMethod "$portal/api/staff/lookups" -WebSession $s
+  "groups=$($lk.groups.Count) students=$($lk.students.Count) documentTypes=$($lk.'document-types'.Count)"
+}
+Check 'staff login (academic)' { (Login $adminMail $adminPass).Cookies.Count }
 
 Write-Host ''
 if ($failed -gt 0) {

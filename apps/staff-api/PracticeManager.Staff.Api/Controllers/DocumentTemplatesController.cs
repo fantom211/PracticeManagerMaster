@@ -20,7 +20,7 @@ public sealed class DocumentTemplatesController : StaffControllerBase
     /// <summary>Uploads a DOCX template with metadata (admin only).</summary>
     [HttpPost("api/v1/document-templates")]
     [EnableRateLimiting("upload")]
-    public async Task<IActionResult> Create(IFormFile file, [FromForm] string metadata, CancellationToken cancellationToken)
+    public async Task<IActionResult> Create(IFormFile file, [FromForm] string? metadata, CancellationToken cancellationToken)
     {
         if (file is null) throw Errors.BadRequest("Файл не загружен");
         var created = await _service.CreateAsync(await ReadAsync(file), file.FileName, ParseJson(metadata), cancellationToken);

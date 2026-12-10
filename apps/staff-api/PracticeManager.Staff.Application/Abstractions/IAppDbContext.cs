@@ -16,7 +16,9 @@ public interface IAppDbContext
     DbSet<Organization> Organizations { get; }
     DbSet<PracticeType> PracticeTypes { get; }
     DbSet<Practice> Practices { get; }
+    DbSet<PracticeGroup> PracticeGroups { get; }
     DbSet<PracticeStage> PracticeStages { get; }
+    DbSet<StageGroup> StageGroups { get; }
     DbSet<PracticeParticipant> PracticeParticipants { get; }
     DbSet<ParticipantStage> ParticipantStages { get; }
     DbSet<PracticeTask> Tasks { get; }

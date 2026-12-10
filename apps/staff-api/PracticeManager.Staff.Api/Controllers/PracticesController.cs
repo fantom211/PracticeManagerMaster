@@ -107,6 +107,61 @@ public sealed class PracticesController : StaffControllerBase
         return NoContent();
     }
 
+    /// <summary>Lists groups assigned to a practice.</summary>
+    [HttpGet("api/v1/practices/{id:guid}/groups")]
+    public async Task<IActionResult> GetPracticeGroups(Guid id, CancellationToken cancellationToken)
+        => Ok(await _service.GetPracticeGroupsAsync(id, cancellationToken));
+
+    /// <summary>Adds groups to a practice.</summary>
+    [HttpPost("api/v1/practices/{id:guid}/groups")]
+    public async Task<IActionResult> AddPracticeGroups(Guid id, [FromBody] JsonElement body, CancellationToken cancellationToken)
+        => Ok(await _service.AddPracticeGroupsAsync(id, JsonMapper.GuidList(body, "groupIds"), cancellationToken));
+
+    /// <summary>Removes a group from a practice.</summary>
+    [HttpDelete("api/v1/practices/{id:guid}/groups/{groupId:guid}")]
+    public async Task<IActionResult> RemovePracticeGroup(Guid id, Guid groupId, CancellationToken cancellationToken)
+    {
+        await _service.RemovePracticeGroupAsync(id, groupId, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Lists groups assigned to a stage.</summary>
+    [HttpGet("api/v1/stages/{stageId:guid}/groups")]
+    public async Task<IActionResult> GetStageGroups(Guid stageId, CancellationToken cancellationToken)
+        => Ok(await _service.GetStageGroupsAsync(stageId, cancellationToken));
+
+    /// <summary>Adds groups to a stage.</summary>
+    [HttpPost("api/v1/stages/{stageId:guid}/groups")]
+    public async Task<IActionResult> AddStageGroups(Guid stageId, [FromBody] JsonElement body, CancellationToken cancellationToken)
+        => Ok(await _service.AddStageGroupsAsync(stageId, JsonMapper.GuidList(body, "groupIds"), cancellationToken));
+
+    /// <summary>Removes a group from a stage.</summary>
+    [HttpDelete("api/v1/stages/{stageId:guid}/groups/{groupId:guid}")]
+    public async Task<IActionResult> RemoveStageGroup(Guid stageId, Guid groupId, CancellationToken cancellationToken)
+    {
+        await _service.RemoveStageGroupAsync(stageId, groupId, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>Lists students assigned to a stage.</summary>
+    [HttpGet("api/v1/stages/{stageId:guid}/participants")]
+    public async Task<IActionResult> GetStageParticipants(Guid stageId, CancellationToken cancellationToken)
+        => Ok(await _service.GetStageParticipantsAsync(stageId, cancellationToken));
+
+    /// <summary>Adds individual students to a stage.</summary>
+    [HttpPost("api/v1/stages/{stageId:guid}/participants")]
+    public async Task<IActionResult> AddStageParticipants(Guid stageId, [FromBody] JsonElement body, CancellationToken cancellationToken)
+        => Ok(await _service.AddStageParticipantsAsync(stageId,
+            JsonMapper.GuidList(body, "participantIds"), JsonMapper.GuidList(body, "studentIds"), cancellationToken));
+
+    /// <summary>Removes a student from a stage.</summary>
+    [HttpDelete("api/v1/stages/{stageId:guid}/participants/{participantId:guid}")]
+    public async Task<IActionResult> RemoveStageParticipant(Guid stageId, Guid participantId, CancellationToken cancellationToken)
+    {
+        await _service.RemoveStageParticipantAsync(stageId, participantId, cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>Completes or reopens a participant stage.</summary>
     [HttpPatch("api/v1/participants/{id:guid}/stages/{stageId:guid}")]
     public async Task<IActionResult> SetParticipantStage(Guid id, Guid stageId, [FromBody] JsonElement body, CancellationToken cancellationToken)

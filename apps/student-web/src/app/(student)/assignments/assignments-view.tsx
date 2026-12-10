@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ChevronDown, ChevronUp, Save, Send } from "lucide-react";
+import { BookOpen, CalendarDays, ChevronDown, ChevronUp, ClipboardList, MessageSquareText, Save, Send } from "lucide-react";
 import { useState } from "react";
 import { useToast } from "@/components/ToastProvider";
 import { api, errorMessage, queryKeys } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { taskTone } from "@/lib/statuses";
 import type { AssignmentListItem } from "@/lib/types";
 import {
   Alert,
@@ -20,6 +21,7 @@ import {
 
 export function AssignmentsView() {
   const query = useQuery({ queryKey: queryKeys.assignments, queryFn: api.assignments });
+  const tasksQuery = useQuery({ queryKey: queryKeys.tasks, queryFn: api.tasks });
 
   if (query.isError) {
     return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
@@ -35,29 +37,81 @@ export function AssignmentsView() {
   }
 
   const items = query.data.items;
+  const tasks = tasksQuery.data ?? [];
 
   return (
     <>
       <PageHeader
         title="Задания"
-        subtitle="Задания от руководителя и отчёт студента по каждой практике"
+        subtitle="Задания преподавателя и отчёт студента по каждой практике"
       />
 
-      {items.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon={BookOpen}
-            title="Заданий пока нет"
-            description="Когда преподаватель назначит задание по практике, оно появится здесь."
-          />
-        </Card>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {items.map((item) => (
-            <AssignmentCard key={item.assignmentId} item={item} />
-          ))}
+      <section className="flex flex-col gap-4">
+        <div>
+          <h2 className="section-title">Задания преподавателя</h2>
+          <p className="section-subtitle">Сроки, статусы и комментарии по текущим практикам</p>
         </div>
-      )}
+        {tasksQuery.isError ? (
+          <ErrorState message={errorMessage(tasksQuery.error)} onRetry={() => void tasksQuery.refetch()} />
+        ) : tasksQuery.isPending ? (
+          <SkeletonCard lines={3} />
+        ) : tasks.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={ClipboardList}
+              title="Заданий пока нет"
+              description="Когда преподаватель назначит задание, оно появится здесь."
+            />
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {tasks.map((task) => (
+              <Card key={task.id}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <h3 className="text-[15px] font-semibold text-ink">{task.title}</h3>
+                  <StatusPill label={task.statusLabel} tone={taskTone(task.status)} />
+                </div>
+                {task.description && <p className="mt-2 text-[13px] text-muted">{task.description}</p>}
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-muted">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CalendarDays size={14} className="text-primary" />
+                    Срок: <strong className="font-semibold text-ink">{formatDate(task.deadline)}</strong>
+                  </span>
+                  <span>{task.isGroup ? "Групповое задание" : "Индивидуальное задание"}</span>
+                </div>
+                {task.teacherComment && (
+                  <div className="mt-3 flex gap-2 rounded-lg bg-warning-soft px-3 py-2 text-[12px] text-warning">
+                    <MessageSquareText size={15} className="mt-0.5 shrink-0" />
+                    <span>{task.teacherComment}</span>
+                  </div>
+                )}
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div>
+          <h2 className="section-title">Задания на практику и отчёты</h2>
+          <p className="section-subtitle">Индивидуальные задания и отчёт студента по практике</p>
+        </div>
+        {items.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={BookOpen}
+              title="Заданий на практику пока нет"
+              description="Когда преподаватель назначит задание по практике, оно появится здесь."
+            />
+          </Card>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {items.map((item) => (
+              <AssignmentCard key={item.assignmentId} item={item} />
+            ))}
+          </div>
+        )}
+      </section>
     </>
   );
 }

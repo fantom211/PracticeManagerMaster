@@ -61,16 +61,17 @@ public sealed class DemoDataSeeder
             new ProfessionalModule { Id = Id(31), Code = "ПМ.02", Name = "Разработка и сопровождение информационных систем", SpecialtyId = Id(1) },
             new ProfessionalModule { Id = Id(32), Code = "ПМ.01", Name = "Разработка программных модулей", SpecialtyId = Id(1) });
 
-        var type1 = new PracticeType { Id = Id(41), Name = "Учебная практика" };
-        var type2 = new PracticeType { Id = Id(42), Name = "Производственная практика" };
-        var type3 = new PracticeType { Id = Id(43), Name = "Преддипломная практика" };
+        var type1 = new PracticeType { Id = Id(41), Code = "УП", Name = "Учебная практика" };
+        var type2 = new PracticeType { Id = Id(42), Code = "ПП", Name = "Производственная практика" };
+        var type3 = new PracticeType { Id = Id(43), Code = "ПД", Name = "Преддипломная практика" };
         _db.PracticeTypes.AddRange(type1, type2, type3);
 
         var reportType = new DocumentType { Id = Id(51), Code = "report", Name = "Отчёт по практике" };
         var diaryType = new DocumentType { Id = Id(52), Code = "diary", Name = "Дневник практики" };
         var characteristicType = new DocumentType { Id = Id(53), Code = "characteristic", Name = "Характеристика обучающегося" };
         var planType = new DocumentType { Id = Id(54), Code = "individual-plan", Name = "Индивидуальный план практики" };
-        _db.DocumentTypes.AddRange(reportType, diaryType, characteristicType, planType);
+        var assignmentType = new DocumentType { Id = Id(55), Code = "internship-assignment", Name = "Задание на практику" };
+        _db.DocumentTypes.AddRange(reportType, diaryType, characteristicType, planType, assignmentType);
 
         _db.Teachers.AddRange(
             CreateTeacher(21, "Иванов", "Петр", "Петрович", "Преподаватель", "+7 (900) 100-10-10"),
@@ -98,6 +99,22 @@ public sealed class DemoDataSeeder
         var teacher2 = CreateUser(103, "smirnova@example.com", "Teacher123!", UserRole.teacher, Id(22), "Смирнова Анна Викторовна");
         _db.Users.AddRange(admin, teacher1, teacher2);
 
+        _db.TeacherNotifications.AddRange(
+            new TeacherNotification
+            {
+                Id = Id(99001), UserId = teacher1.Id, Title = "Документ ожидает проверки",
+                Message = "Иванов Максим Сергеевич отправил дневник практики на проверку.",
+                Link = "/teacher/documents/00000000-0000-0000-0000-000002000012",
+                IsRead = false, CreatedAt = FixedNow
+            },
+            new TeacherNotification
+            {
+                Id = Id(99002), UserId = teacher1.Id, Title = "Новый этап практики",
+                Message = "У студента Смирнова Ильи Андреевича начат основной этап.",
+                Link = "/teacher/practices/00000000-0000-0000-0000-000000000081/students/00000000-0000-0000-0000-000000081003",
+                IsRead = false, CreatedAt = FixedNow.AddHours(-3)
+            });
+
         _db.CollegeSettings.Add(new CollegeSettings
         {
             Id = Id(9501), FullName = "ГБПОУ КО «Янтарный технический колледж»", ShortName = "ГБПОУ КО «ЯТК»",
@@ -115,14 +132,26 @@ public sealed class DemoDataSeeder
             new Counter { Id = Id(9301), Scope = "contract", Year = 2027, Value = 12 },
             new Counter { Id = Id(9302), Scope = "direction", Year = 2027, Value = 0 });
 
-        var requirementIndex = 0;
-        foreach (var documentType in new[] { reportType, diaryType, characteristicType, planType })
+        var stageDocuments = new[]
         {
-            requirementIndex++;
-            _db.PracticeTypeDocumentRequirements.Add(new PracticeTypeDocumentRequirement
+            (Type: diaryType, StageOrder: 1),
+            (Type: reportType, StageOrder: 2),
+            (Type: characteristicType, StageOrder: 3),
+            (Type: planType, StageOrder: 4)
+        };
+        var requirementIndex = 0;
+        foreach (var practiceTypeId in new[] { Id(41), Id(42) })
+        {
+            foreach (var item in stageDocuments)
             {
-                Id = Id(9400 + requirementIndex), PracticeTypeId = Id(42), DocumentTypeId = documentType.Id, IsRequired = true
-            });
+                requirementIndex++;
+                _db.PracticeTypeDocumentRequirements.Add(new PracticeTypeDocumentRequirement
+                {
+                    Id = Id(9400 + requirementIndex), PracticeTypeId = practiceTypeId,
+                    DocumentTypeId = item.Type.Id, IsRequired = true,
+                    Order = item.StageOrder, StageOrder = item.StageOrder
+                });
+            }
         }
 
         var plan = new CurriculumPlan
@@ -146,28 +175,41 @@ public sealed class DemoDataSeeder
 
         var practice1 = new Practice
         {
-            Id = Id(81), GroupId = Id(11), TeacherId = Id(21), PracticeTypeId = Id(42), Name = "Производственная практика ПМ.02",
+            Id = Id(81), Code = "ПП02", GroupId = Id(11), TeacherId = Id(21), PracticeTypeId = Id(42),
+            ProfessionalModuleId = Id(31), Name = "Производственная практика ПМ.02",
             ProfessionalModule = "ПМ.02", Course = 3, Hours = 144, StartDate = new DateOnly(2027, 3, 1), EndDate = new DateOnly(2027, 3, 14),
             Status = PracticeStatus.active, CreatedAt = FixedNow, CurriculumPracticeId = curriculumRows[1].Id, AcademicYear = "2026/2027"
         };
         var practice2 = new Practice
         {
-            Id = Id(82), GroupId = Id(11), TeacherId = Id(22), PracticeTypeId = Id(41), Name = "Учебная практика ПМ.01",
+            Id = Id(82), Code = "УП01", GroupId = Id(11), TeacherId = Id(22), PracticeTypeId = Id(41),
+            ProfessionalModuleId = Id(32), Name = "Учебная практика ПМ.01",
             ProfessionalModule = "ПМ.01", Course = 3, Hours = 72, StartDate = new DateOnly(2026, 11, 9), EndDate = new DateOnly(2026, 11, 21),
             Status = PracticeStatus.completed, CreatedAt = FixedNow, CurriculumPracticeId = curriculumRows[0].Id, AcademicYear = "2026/2027"
         };
         var practice3 = new Practice
         {
-            Id = Id(83), GroupId = Id(12), TeacherId = Id(21), PracticeTypeId = Id(42), Name = "Производственная практика ПМ.02",
+            Id = Id(83), Code = "ПП02", GroupId = Id(12), TeacherId = Id(21), PracticeTypeId = Id(42),
+            ProfessionalModuleId = Id(31), Name = "Производственная практика ПМ.02",
             ProfessionalModule = "ПМ.02", Course = 2, Hours = 144, StartDate = new DateOnly(2027, 4, 5), EndDate = new DateOnly(2027, 4, 18),
             Status = PracticeStatus.planned, CreatedAt = FixedNow, AcademicYear = "2026/2027"
         };
         _db.Practices.AddRange(practice1, practice2, practice3);
+        _db.PracticeGroups.AddRange(
+            new PracticeGroup { Id = Id(8111), PracticeId = practice1.Id, GroupId = Id(11) },
+            new PracticeGroup { Id = Id(8211), PracticeId = practice2.Id, GroupId = Id(11) },
+            new PracticeGroup { Id = Id(8311), PracticeId = practice3.Id, GroupId = Id(12) });
 
-        var stages1 = Stages(8101, practice1.Id, new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 14));
-        var stages2 = Stages(8201, practice2.Id, new DateOnly(2026, 11, 9), new DateOnly(2026, 11, 21));
-        var stages3 = Stages(8301, practice3.Id, new DateOnly(2027, 4, 5), new DateOnly(2027, 4, 18));
+        var stages1 = Stages(8101, practice1.Id, practice1.Code, new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 14), 3, 6, 144, Id(21));
+        var stages2 = Stages(8201, practice2.Id, practice2.Code, new DateOnly(2026, 11, 9), new DateOnly(2026, 11, 21), 3, 5, 72, Id(22));
+        var stages3 = Stages(8301, practice3.Id, practice3.Code, new DateOnly(2027, 4, 5), new DateOnly(2027, 4, 18), 2, 4, 144, Id(21));
         _db.PracticeStages.AddRange(stages1.Concat(stages2).Concat(stages3));
+        _db.StageGroups.AddRange(stages1.Select((stage, index) =>
+                new StageGroup { Id = Id(81100 + index), StageId = stage.Id, GroupId = Id(11) })
+            .Concat(stages2.Select((stage, index) =>
+                new StageGroup { Id = Id(82100 + index), StageId = stage.Id, GroupId = Id(11) }))
+            .Concat(stages3.Select((stage, index) =>
+                new StageGroup { Id = Id(83100 + index), StageId = stage.Id, GroupId = Id(12) })));
 
         var contract1 = new ContractEntity
         {
@@ -214,15 +256,35 @@ public sealed class DemoDataSeeder
 
         await _db.SaveChangesAsync(cancellationToken);
 
-        await AddDocumentSet(participants[0], new[] { DocumentStatus.accepted, DocumentStatus.submitted, DocumentStatus.returned, DocumentStatus.notUploaded }, new[] { 1, 2, 2, 0 });
-        await AddDocumentSet(participants[1], new[] { DocumentStatus.accepted, DocumentStatus.accepted, DocumentStatus.accepted, DocumentStatus.accepted }, new[] { 1, 1, 1, 1 });
-        await AddDocumentSet(participants[2], new[] { DocumentStatus.submitted, DocumentStatus.draft, DocumentStatus.notUploaded, DocumentStatus.notUploaded }, new[] { 1, 1, 0, 0 });
+        var assignmentTemplate = new AssignmentTemplate
+        {
+            Id = Id(8911), PracticeTypeId = Id(42), CurriculumPracticeId = curriculumRows[1].Id,
+            Title = "Индивидуальное задание на производственную практику",
+            InstructorContent = "Разработать модуль авторизации и подготовить отчёт по практике.",
+            Requirements = "Соблюдать требования охраны труда, вести дневник и согласовать результат с руководителем от организации.",
+            Version = 1, IsActive = true, CreatedAt = FixedNow
+        };
+        _db.AssignmentTemplates.Add(assignmentTemplate);
+        _db.ParticipantAssignments.Add(new ParticipantAssignment
+        {
+            Id = Id(8912), ParticipantId = participants[0].Id, TemplateId = assignmentTemplate.Id,
+            Title = assignmentTemplate.Title, InstructorContent = assignmentTemplate.InstructorContent,
+            Requirements = assignmentTemplate.Requirements, TemplateVersion = 1, AssignedAt = FixedNow,
+            CompletedTasks = "Изучены регламенты организации; настроено рабочее окружение.",
+            AcquiredSkills = "Работа с системой контроля версий и код-ревью.",
+            DidacticUnits = "ПМ.02.01, ПМ.02.02", ReportUpdatedAt = FixedNow
+        });
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await AddDocumentSet(participants[0], new[] { DocumentStatus.accepted, DocumentStatus.submitted, DocumentStatus.returned, DocumentStatus.notUploaded }, new[] { 1, 2, 2, 0 }, stages1);
+        await AddDocumentSet(participants[1], new[] { DocumentStatus.accepted, DocumentStatus.accepted, DocumentStatus.accepted, DocumentStatus.accepted }, new[] { 1, 1, 1, 1 }, stages1);
+        await AddDocumentSet(participants[2], new[] { DocumentStatus.submitted, DocumentStatus.draft, DocumentStatus.notUploaded, DocumentStatus.notUploaded }, new[] { 1, 1, 0, 0 }, stages1, new[] { 0, -1, 2, 5 });
         for (var index = 3; index < 5; index++)
-            await AddDocumentSet(participants[index], Enumerable.Repeat(DocumentStatus.notUploaded, 4).ToArray(), new[] { 0, 0, 0, 0 });
+            await AddDocumentSet(participants[index], Enumerable.Repeat(DocumentStatus.notUploaded, 4).ToArray(), new[] { 0, 0, 0, 0 }, stages1);
         foreach (var participant in completedParticipants)
-            await AddDocumentSet(participant, Enumerable.Repeat(DocumentStatus.accepted, 4).ToArray(), new[] { 1, 1, 1, 1 });
+            await AddDocumentSet(participant, Enumerable.Repeat(DocumentStatus.accepted, 4).ToArray(), new[] { 1, 1, 1, 1 }, stages2);
         await AddDocumentSet(plannedParticipant,
-            Enumerable.Repeat(DocumentStatus.notUploaded, 4).ToArray(), new[] { 0, 0, 0, 0 });
+            Enumerable.Repeat(DocumentStatus.notUploaded, 4).ToArray(), new[] { 0, 0, 0, 0 }, stages3);
 
         var returnedDocument = _db.Documents.Local.Single(d => d.ParticipantId == participants[0].Id && d.DocumentTypeId == Id(53));
         var returnedVersion = _db.DocumentVersions.Local.Where(v => v.DocumentId == returnedDocument.Id)
@@ -277,6 +339,12 @@ public sealed class DemoDataSeeder
             var participantStage = new ParticipantStage
             {
                 Id = Id(1000000 + (id - 81000) * 10 + index), ParticipantId = participant.Id, StageId = stages[index].Id, Status = stageStatus,
+                CompletedHours = stageStatus switch
+                {
+                    StageStatus.completed => stages[index].PlannedHours,
+                    StageStatus.inProgress => (stages[index].PlannedHours ?? 0) / 2,
+                    _ => 0
+                },
                 CompletedAt = stageStatus == StageStatus.completed ? FixedNow.AddDays(-2) : null
             };
             _db.ParticipantStages.Add(participantStage);
@@ -287,16 +355,24 @@ public sealed class DemoDataSeeder
     }
 
     private async Task AddDocumentSet(PracticeParticipant participant, DocumentStatus[] statuses, int[] versions,
-        CancellationToken cancellationToken = default)
+        IReadOnlyList<PracticeStage> stages, IReadOnlyList<int>? dueOffsets = null, CancellationToken cancellationToken = default)
     {
         var participantNumber = Number(participant.Id);
+        var demoToday = DateOnly.FromDateTime(DateTime.UtcNow);
         var currentVersions = new Dictionary<Guid, Guid>();
+        var stageOrderByType = new Dictionary<int, int> { [51] = 2, [52] = 1, [53] = 3, [54] = 4 };
         for (var index = 0; index < 4; index++)
         {
             var documentId = Id(2000000 + (participantNumber - 81000) * 10 + index + 1);
+            var documentTypeId = Id(51 + index);
+            var stage = stages.FirstOrDefault(s => s.Order == stageOrderByType[51 + index]);
             var document = new Document
             {
-                Id = documentId, ParticipantId = participant.Id, DocumentTypeId = Id(51 + index),
+                Id = documentId, ParticipantId = participant.Id, DocumentTypeId = documentTypeId,
+                PracticeStageId = stage?.Id,
+                DueDate = dueOffsets is not null && index < dueOffsets.Count
+                    ? demoToday.AddDays(dueOffsets[index])
+                    : stage?.PlannedEnd,
                 Name = index switch { 0 => "Отчёт по практике", 1 => "Дневник практики", 2 => "Характеристика обучающегося", _ => "Индивидуальный план практики" },
                 Status = statuses[index], CreatedAt = FixedNow, UpdatedAt = FixedNow,
                 ReviewedAt = statuses[index] is DocumentStatus.accepted or DocumentStatus.returned ? FixedNow.AddDays(-1) : null,
@@ -358,6 +434,36 @@ public sealed class DemoDataSeeder
                 FileName = file, FilePath = stored.RelativePath, Sha256 = stored.Sha256, Version = 1, IsActive = true,
                 PlaceholdersJson = JsonSerializer.Serialize(new { tokens = Array.Empty<string>(), blocks = Array.Empty<string>() }),
                 CreatedAt = FixedNow
+            });
+        }
+
+        // Student-facing templates (used by student-api document generation).
+        // FilePath is relative to the shared templates root; a copy is also placed in storage
+        // so the staff cabinet can download the same template row.
+        var studentTemplates = new[]
+        {
+            (Code: "report-pm01", Name: "Отчёт по практике (ПМ.01)", TypeId: 51, Module: "ПМ.01", Id: 1141),
+            (Code: "report-pm02", Name: "Отчёт по практике (ПМ.02)", TypeId: 51, Module: "ПМ.02", Id: 1142),
+            (Code: "report-pm03", Name: "Отчёт по практике (ПМ.03)", TypeId: 51, Module: "ПМ.03", Id: 1143),
+            (Code: "diary", Name: "Дневник практики", TypeId: 52, Module: (string?)null, Id: 1144),
+            (Code: "characteristic", Name: "Характеристика обучающегося", TypeId: 53, Module: (string?)null, Id: 1145),
+            (Code: "individual-plan", Name: "Индивидуальный план практики", TypeId: 54, Module: (string?)null, Id: 1146),
+            (Code: "assignment-pm01", Name: "Задание на практику (ПМ.01)", TypeId: 55, Module: "ПМ.01", Id: 1147),
+            (Code: "assignment-pm02", Name: "Задание на практику (ПМ.02)", TypeId: 55, Module: "ПМ.02", Id: 1148),
+            (Code: "assignment-pm03", Name: "Задание на практику (ПМ.03)", TypeId: 55, Module: "ПМ.03", Id: 1149)
+        };
+        foreach (var template in studentTemplates)
+        {
+            var file = template.Code + ".docx";
+            var source = Path.Combine(_templates.Root, file);
+            if (!File.Exists(source)) continue;
+            var bytes = await File.ReadAllBytesAsync(source, cancellationToken);
+            var stored = await _storage.SaveExactAsync(bytes, file, file, DocxContentType, cancellationToken);
+            _db.DocumentTemplates.Add(new DocumentTemplate
+            {
+                Id = Id(template.Id), Code = template.Code, DocumentTypeId = Id(template.TypeId),
+                ProfessionalModule = template.Module, Name = template.Name, FileName = file, FilePath = file,
+                PlaceholdersJson = "[]", Version = 1, IsActive = true, Sha256 = stored.Sha256, CreatedAt = FixedNow
             });
         }
     }
@@ -510,13 +616,20 @@ public sealed class DemoDataSeeder
             SortOrder = number - 20100
         };
 
-    private static List<PracticeStage> Stages(int start, Guid practiceId, DateOnly practiceStart, DateOnly practiceEnd)
+    private static List<PracticeStage> Stages(int start, Guid practiceId, string practiceCode,
+        DateOnly practiceStart, DateOnly practiceEnd, int course, int semester, int hours, Guid? teacherId = null)
     {
         var dates = new[] { practiceStart, practiceStart.AddDays(2), practiceStart.AddDays(9), practiceEnd };
-        return StageNames.Select((name, index) => new PracticeStage
+        var stageHours = hours / StageNames.Length;
+        return StageNames.Select((_, index) =>
         {
-            Id = Id(start + index), PracticeId = practiceId, Order = index + 1, Name = name,
-            PlannedStart = dates[index], PlannedEnd = dates[index]
+            var code = $"{practiceCode}.{index + 1:00}";
+            return new PracticeStage
+            {
+                Id = Id(start + index), PracticeId = practiceId, Order = index + 1, Code = code, Name = code,
+                PlannedStart = dates[index], PlannedEnd = dates[index], Course = course, Semester = semester,
+                PlannedHours = stageHours, TeacherId = teacherId
+            };
         }).ToList();
     }
 

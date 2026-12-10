@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
-import { mockStaffRequest } from "@/lib/staff/mock-api";
 
 const COOKIE = "practice_staff_session";
+
 async function handle(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
@@ -22,51 +22,38 @@ async function handle(
         { status: 403 },
       );
   }
-  const mode = process.env.STAFF_FRONTEND_API_MODE ?? "mock";
   let response: Response;
-  if (mode === "mock") response = await mockStaffRequest(request, path, token);
-  else if (mode === "http") {
-    if (normalized === "auth/logout")
-      response = new Response(null, { status: 204 });
-    else {
-      const headers = new Headers();
-      for (const key of ["content-type", "accept"]) {
-        const value = request.headers.get(key);
-        if (value) headers.set(key, value);
-      }
-      if (token) headers.set("authorization", `Bearer ${token}`);
-      try {
-        response = await fetch(
-          `${(process.env.STAFF_BACKEND_URL ?? "http://127.0.0.1:5081").replace(/\/+$/, "")}/api/v1/${path.map(encodeURIComponent).join("/")}${new URL(request.url).search}`,
-          {
-            method: request.method,
-            headers,
-            body: ["GET", "HEAD"].includes(request.method)
-              ? undefined
-              : await request.arrayBuffer(),
-            cache: "no-store",
-            redirect: "manual",
-            signal: AbortSignal.timeout(20000),
-          },
-        );
-      } catch {
-        return Response.json(
-          {
-            detail: "Staff API недоступен. Запрос не был заменён mock-данными.",
-          },
-          { status: 502 },
-        );
-      }
+  if (normalized === "auth/logout")
+    response = new Response(null, { status: 204 });
+  else {
+    const headers = new Headers();
+    for (const key of ["content-type", "accept"]) {
+      const value = request.headers.get(key);
+      if (value) headers.set(key, value);
     }
-  } else
-    return Response.json(
-      { detail: "Неизвестный режим Staff API." },
-      { status: 500 },
-    );
-  const outgoing = new Headers({
-    "Cache-Control": "no-store",
-    "X-Staff-Mode": mode,
-  });
+    if (token) headers.set("authorization", `Bearer ${token}`);
+    try {
+      response = await fetch(
+        `${(process.env.STAFF_BACKEND_URL ?? "http://127.0.0.1:5081").replace(/\/+$/, "")}/api/v1/${path.map(encodeURIComponent).join("/")}${new URL(request.url).search}`,
+        {
+          method: request.method,
+          headers,
+          body: ["GET", "HEAD"].includes(request.method)
+            ? undefined
+            : await request.arrayBuffer(),
+          cache: "no-store",
+          redirect: "manual",
+          signal: AbortSignal.timeout(30000),
+        },
+      );
+    } catch {
+      return Response.json(
+        { detail: "Staff API недоступен. Попробуйте ещё раз позже." },
+        { status: 502 },
+      );
+    }
+  }
+  const outgoing = new Headers({ "Cache-Control": "no-store" });
   for (const key of ["content-type", "content-disposition"]) {
     const value = response.headers.get(key);
     if (value) outgoing.set(key, value);
@@ -88,6 +75,8 @@ async function handle(
     );
     return Response.json(body.user ?? { ok: true }, { headers: outgoing });
   }
+  if (response.status === 401 && token)
+    outgoing.set("set-cookie", `${COOKIE}=; Max-Age=0${cookieSuffix}`);
   if (normalized === "auth/logout")
     outgoing.set("set-cookie", `${COOKIE}=; Max-Age=0${cookieSuffix}`);
   return new Response(

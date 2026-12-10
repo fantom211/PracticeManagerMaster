@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using PracticeManager.Staff.Application.Abstractions;
+using PracticeManager.Staff.Application.Json;
 
 namespace PracticeManager.Staff.Api.Controllers;
 
@@ -73,4 +74,22 @@ public sealed class ReferenceController : StaffControllerBase
     [HttpGet("api/v1/students/{id:guid}/practices")]
     public async Task<IActionResult> StudentPractices(Guid id, CancellationToken cancellationToken)
         => Ok(await _service.GetContextAsync("students", id, cancellationToken));
+
+    /// <summary>Lists students in a group.</summary>
+    [HttpGet("api/v1/groups/{id:guid}/students")]
+    public async Task<IActionResult> GroupStudents(Guid id, CancellationToken cancellationToken)
+        => Ok(await _service.GetGroupStudentsAsync(id, cancellationToken));
+
+    /// <summary>Moves students into a group.</summary>
+    [HttpPost("api/v1/groups/{id:guid}/students")]
+    public async Task<IActionResult> AddGroupStudents(Guid id, [FromBody] JsonElement body, CancellationToken cancellationToken)
+        => Ok(await _service.AddGroupStudentsAsync(id, JsonMapper.GuidList(body, "studentIds"), cancellationToken));
+
+    /// <summary>Removes a student from a group when allowed.</summary>
+    [HttpDelete("api/v1/groups/{id:guid}/students/{studentId:guid}")]
+    public async Task<IActionResult> RemoveGroupStudent(Guid id, Guid studentId, CancellationToken cancellationToken)
+    {
+        await _service.RemoveGroupStudentAsync(id, studentId, cancellationToken);
+        return NoContent();
+    }
 }

@@ -46,7 +46,9 @@ public sealed class ContractService : IContractService
         var visible = VisibleIds();
         var query = _db.Contracts.AsNoTracking().Where(c => visible.Contains(c.Id));
         if (filters.TryGetValue("organizationId", out var org) && Guid.TryParse(org, out var oid)) query = query.Where(c => c.OrganizationId == oid);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) query = query.Where(c => c.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<ContractStatus>(status, ignoreCase: true, out var parsedStatus))
+            query = query.Where(c => c.Status == parsedStatus);
         if (filters.TryGetValue("year", out var year) && int.TryParse(year, out var y)) query = query.Where(c => c.ValidFrom.Year == y);
         if (filters.TryGetValue("number", out var number) && !string.IsNullOrWhiteSpace(number)) query = query.Where(c => c.Number.Contains(number));
         if (filters.TryGetValue("practiceId", out var practice) && Guid.TryParse(practice, out var pid))

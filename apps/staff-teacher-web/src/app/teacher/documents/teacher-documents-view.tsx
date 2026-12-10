@@ -12,21 +12,28 @@ import { Card, EmptyState, ErrorState, PageHeader, SkeletonTable, StatusPill } f
 export function TeacherDocumentsView() {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [type, setType] = useState("");
 
   const query = useQuery({ queryKey: teacherQueryKeys.documents, queryFn: () => teacherApi.documents() });
+
+  const types = useMemo(
+    () => [...new Set((query.data ?? []).map((document) => document.typeName))].sort((a, b) => a.localeCompare(b, "ru")),
+    [query.data],
+  );
 
   const documents = useMemo(() => {
     const term = search.trim().toLocaleLowerCase("ru-RU");
     return (query.data ?? []).filter((document) => {
       const matchesFilter = filter === "all" || document.status === filter;
+      const matchesType = !type || document.typeName === type;
       const matchesSearch =
         !term ||
         document.studentName.toLocaleLowerCase("ru-RU").includes(term) ||
         document.practiceName.toLocaleLowerCase("ru-RU").includes(term) ||
         document.typeName.toLocaleLowerCase("ru-RU").includes(term);
-      return matchesFilter && matchesSearch;
+      return matchesFilter && matchesType && matchesSearch;
     });
-  }, [query.data, filter, search]);
+  }, [query.data, filter, search, type]);
 
   if (query.isError) {
     return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
@@ -53,6 +60,7 @@ export function TeacherDocumentsView() {
           <div className="inline-flex w-fit flex-wrap gap-1 rounded-xl bg-neutral-soft p-1" role="group" aria-label="Раздел документов">
             <button
               type="button"
+              onClick={() => setFilter("all")}
               className="rounded-lg bg-white px-3.5 py-1.5 text-[13px] font-semibold text-primary shadow-sm"
               aria-pressed={filter === "all"}
             >
@@ -88,6 +96,19 @@ export function TeacherDocumentsView() {
               aria-label="Поиск по студенту, практике, документу"
             />
           </div>
+          <select
+            className="input w-full sm:max-w-[240px]"
+            aria-label="Вид документа"
+            value={type}
+            onChange={(event) => setType(event.target.value)}
+          >
+            <option value="">Все виды документов</option>
+            {types.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
         </div>
 
         {documents.length === 0 ? (

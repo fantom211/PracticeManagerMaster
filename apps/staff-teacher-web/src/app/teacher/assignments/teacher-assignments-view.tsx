@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Send } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "@/components/Modal";
@@ -159,18 +159,85 @@ function AssignmentCard({ assignment }: { assignment: TeacherAssignmentItem }) {
 }
 
 function CreateAssignmentModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const createMutation = useMutation({
-    mutationFn: () =>
-      teacherApi.createAssignment({
-        participantId: "11111111-1111-1111-1111-111111111101",
-        title: "Новое задание",
-        description: "Описание задания.",
-        requirements: "Требования к заданию.",
-        deadline: new Date().toISOString().slice(0, 10),
-      }),
-    onSuccess: () => onClose(),
-    onError: () => undefined,
+  const queryClient = useQueryClient();
+  const { notify } = useToast();
+  const [practiceId, setPracticeId] = useState("");
+  const [mode, setMode] = useState<"practice" | "student">("practice");
+  const [participantId, setParticipantId] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [deadline, setDeadline] = useState(new Date().toISOString().slice(0, 10));
+  const [serverError, setServerError] = useState("");
+
+  const practicesQuery = useQuery({
+    queryKey: [...teacherQueryKeys.practices, "assignment-form"],
+    queryFn: teacherApi.practices,
+    enabled: open,
   });
+  const practices = practicesQuery.data?.items ?? [];
+
+  useEffect(() => {
+    if (!practiceId && practices[0]) setPracticeId(practices[0].teacherPracticeId);
+  }, [practiceId, practices]);
+
+  const studentsQuery = useQuery({
+    queryKey: ["teacher", "assignment-form", practiceId],
+    queryFn: () => teacherApi.practiceStudents(practiceId),
+    enabled: open && Boolean(practiceId),
+  });
+  const students = studentsQuery.data ?? [];
+
+  useEffect(() => {
+    setParticipantId("");
+  }, [practiceId]);
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      if (!practiceId) throw new Error("Выберите практику.");
+      if (mode === "student" && !participantId) throw new Error("Выберите студента.");
+      if (mode === "student") {
+        await teacherApi.createAssignment({
+          participantId,
+          title: title.trim(),
+          description: description.trim(),
+          requirements: "",
+          deadline,
+        });
+      } else {
+        await teacherApi.createPracticeAssignment({
+          practiceId,
+          title: title.trim(),
+          description: description.trim(),
+          deadline,
+        });
+      }
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: teacherQueryKeys.assignments });
+      await queryClient.invalidateQueries({ queryKey: ["teacher", "assignment-form"] });
+      setServerError("");
+      setTitle("");
+      setDescription("");
+      setMode("practice");
+      setParticipantId("");
+      notify(mode === "student" ? "Задание назначено студенту." : "Задание назначено всем студентам практики.");
+      onClose();
+    },
+    onError: (error: unknown) => {
+      const message = errorMessage(error);
+      setServerError(message);
+      notify(message, "error");
+    },
+  });
+
+  const handleSubmit = () => {
+    if (!title.trim()) {
+      setServerError("Укажите название задания.");
+      return;
+    }
+    setServerError("");
+    createMutation.mutate();
+  };
 
   return (
     <Modal
@@ -182,13 +249,90 @@ function CreateAssignmentModal({ open, onClose }: { open: boolean; onClose: () =
           <Button variant="secondary" onClick={onClose}>
             Отмена
           </Button>
-          <Button variant="primary" disabled={createMutation.isPending} onClick={() => createMutation.mutate()}>
-            Создать
+          <Button variant="primary" disabled={createMutation.isPending} onClick={handleSubmit}>
+            Назначить
           </Button>
         </div>
       }
     >
-      <p className="text-[13px] text-muted">Форма назначения задания будет доступна после реализации teacher backend.</p>
+      <div className="flex flex-col gap-4">
+        {serverError && <div className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">{serverError}</div>}
+        <div>
+          <label className="label" htmlFor="assignment-practice">Практика</label>
+          <select
+            id="assignment-practice"
+            className="input mt-1"
+            value={practiceId}
+            onChange={(event) => setPracticeId(event.target.value)}
+          >
+            {practices.map((practice) => (
+              <option key={practice.teacherPracticeId} value={practice.teacherPracticeId}>
+                {practice.practiceName} · {practice.moduleCode} · {formatDate(practice.dateStart)}—{formatDate(practice.dateEnd)} · {practice.statusLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="assignment-mode">Получатели</label>
+          <select
+            id="assignment-mode"
+            className="input mt-1"
+            value={mode}
+            onChange={(event) => setMode(event.target.value as "practice" | "student")}
+          >
+            <option value="practice">Все студенты практики</option>
+            <option value="student">Один студент</option>
+          </select>
+        </div>
+        {mode === "student" && (
+          <div>
+            <label className="label" htmlFor="assignment-student">Студент</label>
+            <select
+              id="assignment-student"
+              className="input mt-1"
+              value={participantId}
+              onChange={(event) => setParticipantId(event.target.value)}
+            >
+              <option value="">Выберите студента</option>
+              {students.map((student) => (
+                <option key={student.participantId} value={student.participantId}>
+                  {student.studentName} · {student.group}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <div>
+          <label className="label" htmlFor="assignment-title">Название *</label>
+          <input
+            id="assignment-title"
+            className="input mt-1"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="Например, подготовить отчёт по практике"
+          />
+        </div>
+        <div>
+          <label className="label" htmlFor="assignment-description">Описание</label>
+          <textarea
+            id="assignment-description"
+            className="input mt-1"
+            rows={3}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </div>
+        <div>
+          <label className="label" htmlFor="assignment-deadline">Срок сдачи</label>
+          <input
+            id="assignment-deadline"
+            className="input mt-1"
+            type="date"
+            value={deadline}
+            onChange={(event) => setDeadline(event.target.value)}
+          />
+        </div>
+      </div>
     </Modal>
   );
 }

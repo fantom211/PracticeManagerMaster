@@ -12,6 +12,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -261,15 +262,23 @@ export function Modal({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const old = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    ref.current
-      ?.querySelector<HTMLElement>("input,select,textarea,button")
-      ?.focus();
+    // Focus the first form control inside the dialog, not the header close button.
+    const focusTarget =
+      ref.current?.querySelector<HTMLElement>(
+        "textarea,input:not([type='hidden']),select",
+      ) ??
+      ref.current?.querySelector<HTMLElement>("button:not(.icon-btn)");
+    focusTarget?.focus();
     function key(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") onCloseRef.current();
       if (event.key === "Tab") {
         const items = ref.current?.querySelectorAll<HTMLElement>(
           "button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]",
@@ -292,7 +301,7 @@ export function Modal({
       document.removeEventListener("keydown", key);
       previous?.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div
       className="staff-modal-backdrop"
@@ -320,6 +329,114 @@ export function Modal({
         </div>
         {children}
       </div>
+    </div>
+  );
+}
+
+export function MultiSelect({
+  options,
+  value,
+  onChange,
+  placeholder = "Не выбрано",
+}: {
+  options: Row[];
+  value: string[];
+  onChange: (value: string[]) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const handle = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handle);
+    return () => document.removeEventListener("mousedown", handle);
+  }, [open]);
+  const selected = options.filter((option) => value.includes(String(option.id)));
+  const toggle = (id: string) =>
+    onChange(
+      value.includes(id)
+        ? value.filter((item) => item !== id)
+        : [...value, id],
+    );
+  return (
+    <div className={`multi-select ${open ? "is-open" : ""}`} ref={root}>
+      <div
+        className="multi-select-control"
+        role="button"
+        tabIndex={0}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen((current) => !current);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            setOpen((current) => !current);
+          }
+        }}
+      >
+        <span className="multi-select-chips">
+          {selected.length === 0 && (
+            <span className="multi-select-placeholder">{placeholder}</span>
+          )}
+          {selected.map((option) => (
+            <span className="multi-select-chip" key={option.id}>
+              {displayName(option)}
+              <button
+                type="button"
+                aria-label={`Убрать ${displayName(option)}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onChange(value.filter((item) => item !== String(option.id)));
+                }}
+              >
+                <X size={12} />
+              </button>
+            </span>
+          ))}
+        </span>
+        <button
+          type="button"
+          className="multi-select-close"
+          aria-label={open ? "Закрыть список" : "Открыть список"}
+          onClick={(event) => {
+            event.stopPropagation();
+            setOpen((current) => !current);
+          }}
+        >
+          {open ? <X size={16} /> : <ChevronDown size={16} />}
+        </button>
+      </div>
+      {open && (
+        <div className="multi-select-menu" role="listbox" aria-multiselectable>
+          {options.length === 0 && (
+            <span className="multi-select-empty">Нет вариантов</span>
+          )}
+          {options.map((option) => {
+            const id = String(option.id);
+            const active = value.includes(id);
+            return (
+              <button
+                type="button"
+                role="option"
+                aria-selected={active}
+                className={`multi-select-option ${active ? "is-selected" : ""}`}
+                key={id}
+                onClick={() => toggle(id)}
+              >
+                <span className="multi-select-check">
+                  {active && <Check size={14} />}
+                </span>
+                {displayName(option)}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -389,10 +506,13 @@ export function RecordForm({
       await staffWrite(
         path,
         Object.fromEntries(
-          Object.entries(values).map(([key, value]) => [
-            key,
-            value === "" ? null : value,
-          ]),
+          Object.entries(values).map(([key, value]) => {
+            const field = fields.find((item) => item.key === key);
+            if (value === "" || value === null || value === undefined)
+              return [key, null];
+            if (field?.type === "number") return [key, Number(value)];
+            return [key, value];
+          }),
         ),
         method ?? "POST",
       );
@@ -434,34 +554,20 @@ export function RecordForm({
                   onChange={(e) => change(field, e.target.checked)}
                 />
               ) : field.type === "multiselect" ? (
-                <select
-                  multiple
-                  className="input"
-                  aria-label={field.label}
+                <MultiSelect
+                  options={lookups.data?.[field.reference ?? ""] ?? []}
                   value={
                     Array.isArray(values[field.key])
                       ? (values[field.key] as string[])
                       : []
                   }
-                  onChange={(e) =>
-                    change(
-                      field,
-                      Array.from(
-                        e.target.selectedOptions,
-                        (option) => option.value,
-                      ),
-                    )
-                  }
-                >
-                  {lookups.data?.[field.reference ?? ""]?.map((row) => (
-                    <option key={row.id} value={row.id}>
-                      {displayName(row)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(next) => change(field, next)}
+                  placeholder={`Выберите: ${field.label.toLocaleLowerCase("ru")}`}
+                />
               ) : field.type === "select" || field.reference ? (
                 <select
                   className="input"
+                  aria-label={field.label}
                   required={field.required}
                   value={String(values[field.key] ?? "")}
                   onChange={(e) => change(field, e.target.value)}
@@ -699,10 +805,20 @@ export function ResourceList({ resource }: { resource: string }) {
         actions={
           canEdit && (
             <>
-              {resource === "tasks" ? <CreateTaskButton /> : <button className="btn btn-primary" onClick={() => setEdit(null)}>
-                <Plus size={17} />
-                Добавить
-              </button>}
+              {resource === "tasks" ? (
+                <CreateTaskButton />
+              ) : resource === "document-templates" ? (
+                <UploadButton
+                  path="document-templates"
+                  label="Загрузить шаблон"
+                  accept=".docx"
+                />
+              ) : (
+                <button className="btn btn-primary" onClick={() => setEdit(null)}>
+                  <Plus size={17} />
+                  Добавить
+                </button>
+              )}
             </>
           )
         }
@@ -889,7 +1005,9 @@ export function FileList({
               >
                 <Download size={16} />
               </a>
-              <DeleteButton path={`${resource}/${id}/files/${file.id}`} />
+              {resource === "contracts" && (
+                <DeleteButton path={`${resource}/${id}/files/${file.id}`} />
+              )}
             </>
           )}
         />

@@ -1,102 +1,24 @@
 ﻿services:
-  # =============================================================== student stack
-  student-db:
+  # =============================================================== shared database
+  # Both backends work with the same PostgreSQL database.
+  # The staff API owns the schema and migrations; the student API maps onto it
+  # and never creates or seeds shared tables.
+  db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${STUDENT_POSTGRES_DB:-practice_portal}
+      POSTGRES_DB: ${POSTGRES_DB:-practice_portal}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     volumes:
-      - student_pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${STUDENT_POSTGRES_DB:-practice_portal}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB:-practice_portal}"]
       interval: 5s
       timeout: 5s
       retries: 12
     restart: unless-stopped
 
-  student-api:
-    build:
-      context: .
-      dockerfile: apps/student-api/PracticeManager.Api/Dockerfile
-    environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Default: "Host=student-db;Port=5432;Database=${STUDENT_POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
-      Storage__Root: /app/Storage/documents
-      Templates__Root: /app/templates
-      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-3000}"
-      ExternalApis__Academic__Mode: "${ACADEMIC_API_MODE:-Stub}"
-      ExternalApis__Academic__BaseUrl: "${ACADEMIC_API_URL:-http://staff-api:8080/}"
-      ExternalApis__Academic__BearerToken: "${ACADEMIC_API_TOKEN:-}"
-      ExternalApis__Teacher__Mode: "${TEACHER_API_MODE:-Stub}"
-      ExternalApis__Teacher__BaseUrl: "${TEACHER_API_URL:-http://staff-api:8080/}"
-      ExternalApis__Teacher__BearerToken: "${TEACHER_API_TOKEN:-}"
-      ExternalApis__Staff__BaseUrl: "${STAFF_API_URL:-http://staff-api:8080/}"
-      ExternalApis__Staff__BearerToken: "${STAFF_API_TOKEN:-}"
-      ExternalApis__Staff__Email: "${STAFF_API_EMAIL:-}"
-      ExternalApis__Staff__Password: "${STAFF_API_PASSWORD:-}"
-      ExternalApis__Staff__BindingsJson: "${STAFF_API_BINDINGS_JSON:-}"
-    ports:
-      - "${STUDENT_API_PORT:-5080}:8080"
-    volumes:
-      - student_storage:/app/Storage
-    depends_on:
-      student-db:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-    restart: unless-stopped
-
-  # Unified portal (student + staff areas) - primary frontend
-  portal-web:
-    build:
-      context: ./apps/student-web
-      args:
-        BACKEND_URL: http://student-api:8080
-    environment:
-      BACKEND_URL: http://student-api:8080
-      STAFF_FRONTEND_API_MODE: "${STAFF_FRONTEND_API_MODE:-mock}"
-      STAFF_BACKEND_URL: "${STAFF_BACKEND_URL:-http://staff-api:8080}"
-      STAFF_MOCK_STORE: /app/.next/cache/staff-demo.json
-      PORT: "3000"
-      HOSTNAME: "0.0.0.0"
-      NEXT_TELEMETRY_DISABLED: "1"
-    ports:
-      - "${PORTAL_WEB_PORT:-3000}:3000"
-    volumes:
-      - portal_web_cache:/app/.next/cache
-    depends_on:
-      student-api:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/practice').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 20s
-    restart: unless-stopped
-
-  # =============================================================== staff stack
-  staff-db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${STAFF_POSTGRES_DB:-practice_portal_staff}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    volumes:
-      - staff_pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${STAFF_POSTGRES_DB:-practice_portal_staff}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-    restart: unless-stopped
-
+  # =============================================================== backends
   staff-api:
     build:
       context: ./apps/staff-api
@@ -105,7 +27,7 @@
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
       urls: http://+:8080
-      ConnectionStrings__Default: "Host=staff-db;Port=5432;Database=${STAFF_POSTGRES_DB:-practice_portal_staff};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
       Database__MigrateOnStartup: "true"
       Jwt__Key: ${STAFF_JWT_KEY:-development-only-key-change-me-1234567890}
       Storage__Root: /app/storage
@@ -119,10 +41,10 @@
     ports:
       - "${STAFF_API_PORT:-5081}:8080"
     volumes:
-      - staff_storage:/app/storage
+      - storage:/app/storage
       - staff_logs:/app/logs
     depends_on:
-      staff-db:
+      db:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/ready"]
@@ -132,63 +54,78 @@
       start_period: 60s
     restart: unless-stopped
 
-  # Separate legacy/specialized frontends (optional profiles) ------------------
-  staff-teacher-web:
-    profiles: ["staff-split-web"]
+  student-api:
     build:
-      context: ./apps/staff-teacher-web
-      args:
-        BACKEND_URL: http://staff-api:8080
+      context: .
+      dockerfile: apps/student-api/PracticeManager.Api/Dockerfile
     environment:
-      BACKEND_URL: http://staff-api:8080
-      PORT: "3000"
-      HOSTNAME: "0.0.0.0"
-      NEXT_TELEMETRY_DISABLED: "1"
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
+      # Shared schema: staff owns migrations/seed; student maps to the same tables.
+      Database__Mode: shared
+      Demo__StudentId: "${DEMO_STUDENT_ID:-00000000-0000-0000-0000-000000000071}"
+      Storage__Root: /app/storage
+      Templates__Root: /app/templates
+      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-3000}"
+      ExternalApis__Academic__Mode: Stub
+      ExternalApis__Teacher__Mode: Stub
+      IntegrationStubs__Enabled: "false"
     ports:
-      - "${STAFF_TEACHER_WEB_PORT:-3001}:3000"
+      - "${STUDENT_API_PORT:-5080}:8080"
+    volumes:
+      - storage:/app/storage
     depends_on:
+      db:
+        condition: service_healthy
       staff-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 20s
+      start_period: 30s
     restart: unless-stopped
 
-  staff-academic-web:
-    profiles: ["staff-split-web"]
+  # =============================================================== unified portal
+  # Student area talks to student-api. The /staff area is the production staff
+  # cabinet backed by staff-api against the same shared database.
+  portal-web:
     build:
-      context: ./apps/staff-academic-web
+      context: ./apps/student-web
       args:
         BACKEND_URL: http://student-api:8080
     environment:
       BACKEND_URL: http://student-api:8080
-      STAFF_BACKEND_URL: http://staff-api:8080
+      STAFF_FRONTEND_API_MODE: "${STAFF_FRONTEND_API_MODE:-http}"
+      STAFF_BACKEND_URL: "${STAFF_BACKEND_URL:-http://staff-api:8080}"
       PORT: "3000"
       HOSTNAME: "0.0.0.0"
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${STAFF_ACADEMIC_WEB_PORT:-3100}:3000"
+      - "${PORTAL_WEB_PORT:-3000}:3000"
+    volumes:
+      - portal_web_cache:/app/.next/cache
     depends_on:
       student-api:
         condition: service_healthy
       staff-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/staff/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 15s
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/practice').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
       timeout: 5s
-      retries: 8
-      start_period: 30s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
 
+  # Legacy standalone cabinets were retired in favour of /staff on portal-web.
+  # Their source folders remain for reference under apps/staff-teacher-web and
+  # apps/staff-academic-web but are no longer part of the production stack.
+
 volumes:
-  student_pgdata:
-  student_storage:
-  staff_pgdata:
-  staff_storage:
+  pgdata:
+  storage:
   staff_logs:
   portal_web_cache:
-

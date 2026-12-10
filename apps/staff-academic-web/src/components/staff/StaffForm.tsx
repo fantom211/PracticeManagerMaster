@@ -7,7 +7,29 @@ import type { Field } from "@/lib/staff-model";
 
 export function StaffModal({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { const previous = document.activeElement as HTMLElement; const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); if (e.key === "Tab") { const nodes = ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled),input,select,textarea,a[href]"); if (!nodes?.length) return; const first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } } }; document.addEventListener("keydown", onKey); ref.current?.querySelector<HTMLElement>("input,select,button")?.focus(); const overflow = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = overflow; previous?.focus(); }; }, [close]);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeRef.current();
+      if (e.key !== "Tab") return;
+      const nodes = ref.current?.querySelectorAll<HTMLElement>("button:not(:disabled),input,select,textarea,a[href]");
+      if (!nodes?.length) return;
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    ref.current?.querySelector<HTMLElement>(".staff-modal-body input:not([type=hidden]), .staff-modal-body select, .staff-modal-body textarea, .staff-modal-body button")?.focus();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+      previous?.focus();
+    };
+  }, []);
   return <div className="staff-modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}><div ref={ref} className="staff-modal" role="dialog" aria-modal="true" aria-label={title}><div className="staff-modal-head"><h2>{title}</h2><button className="icon-btn" title="Закрыть" onClick={close}><X size={18} /></button></div><div className="staff-modal-body">{children}</div></div></div>;
 }
 

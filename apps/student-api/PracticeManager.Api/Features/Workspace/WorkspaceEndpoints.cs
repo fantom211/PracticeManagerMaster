@@ -50,7 +50,8 @@ public static class WorkspaceEndpoints
             Guid participantId,
             UpdateAssignmentReportRequest request,
             AppDbContext db,
-            CurrentStudentProvider current) =>
+            CurrentStudentProvider current,
+            TeacherNotificationWriter notifications) =>
         {
             var participant = await db.PracticeParticipants
                 .Include(p => p.Assignment)
@@ -77,6 +78,8 @@ public static class WorkspaceEndpoints
             participant.Assignment.DidacticUnits = Normalize(request.DidacticUnits);
             participant.Assignment.ReportUpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(participantId, "Отчёт по заданию обновлён",
+                "Студент обновил отчёт по заданию", $"/participants/{participantId}");
 
             var reloaded = await StudentWorkspaceService.Query(db, current.StudentId)
                 .FirstAsync(p => p.Id == participantId);
@@ -88,7 +91,8 @@ public static class WorkspaceEndpoints
         app.MapPost("/api/internships/{participantId:guid}/assignment/report/submit", async (
             Guid participantId,
             AppDbContext db,
-            CurrentStudentProvider current) =>
+            CurrentStudentProvider current,
+            TeacherNotificationWriter notifications) =>
         {
             var participant = await db.PracticeParticipants
                 .Include(p => p.Assignment)
@@ -120,6 +124,8 @@ public static class WorkspaceEndpoints
             participant.Assignment.ReportSubmittedAt = DateTimeOffset.UtcNow;
             participant.Assignment.ReportUpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(participantId, "Отчёт по заданию отправлен",
+                "Студент отправил отчёт по заданию на проверку", $"/participants/{participantId}");
 
             var reloaded = await StudentWorkspaceService.Query(db, current.StudentId)
                 .FirstAsync(p => p.Id == participantId);

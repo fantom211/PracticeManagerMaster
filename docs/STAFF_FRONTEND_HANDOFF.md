@@ -1,5 +1,25 @@
 # Единый frontend: передача backend-разработчику
 
+> Исторические заметки о mock-прототипе сохранены ниже для контекста.
+> Актуальный production-контракт реализован в `WorkspaceController` (`staff-api`),
+> а раздел `/staff` работает только через реальный API и общую БД.
+
+## Общая база данных (обновление 09.12.2026)
+
+Docker-стек теперь использует один PostgreSQL `practice_portal` для обоих backend:
+
+- `staff-api` — владелец схемы и миграций, заполняет демо-данные.
+- `student-api` запускается с `Database__Mode=shared`: не применяет собственные миграции
+  и сид, а отображает модель на snake_case-схему staff-api.
+- Файлы документов лежат в общем volume `storage`.
+- Демо-студент портала: `00000000-0000-0000-0000-000000000071`.
+
+Проверка обмена: измените документ/этап/дневник в кабинете сотрудника
+(`http://localhost:3000/staff/login`) и обновите студенческий портал (`http://localhost:3000`);
+изменения из студенческого портала появляются в «Рабочем столе» преподавателя.
+Раздел `/staff` портала — продакшн-кабинет преподавателя и учебной части на `staff-api`.
+Отдельные кабинеты `:3001` и `:3100` выведены из docker-compose.
+
 ## Уточнённая модель периодов практики
 
 Эта секция заменяет прежние трактовки этапов и прав завершения ниже.
@@ -76,18 +96,17 @@ npm ci
 npm run dev
 ```
 
-По умолчанию сотрудники работают с `STAFF_FRONTEND_API_MODE=mock`.
-Демо-учётные записи: `teacher@example.com / Teacher123!`,
-`admin@example.com / Admin123!`. На экране входа можно выбрать демо-учётную запись.
-Пароли публичные и предназначены только для разработки.
+Сотрудники работают с реальным `staff-api` через HTTP-proxy:
+`STAFF_FRONTEND_API_MODE=http`, `STAFF_BACKEND_URL=http://staff-api:8080`.
+Эти значения заданы в `docker-compose.yml` по умолчанию; mock-режим удалён.
+Демо-учётные записи seed-данных: `teacher@example.com / Teacher123!`,
+`admin@example.com / Admin123!`. Пароли предназначены только для разработки.
 
-Docker: `docker compose up -d --build frontend`, общий адрес `http://127.0.0.1:3000`.
-В Docker mock-данные сохраняются в томе `staff_frontend_data`.
-Локально файл по умолчанию `.next/cache/staff-demo.json`.
-Загрузки, сессии, изменения и журнал действий сохраняются между перезапусками
-при сохранении этого файла. Mock рассчитан на один процесс, не на production.
+Docker: `docker compose up -d --build`, общий адрес `http://127.0.0.1:3000/staff/login`.
+Загрузки, сессии, изменения и журнал действий сохраняются в общей PostgreSQL
+и файловом томе `storage`.
 
-## Переключение на настоящий backend
+## Аутентификация и права
 
 Окружение процесса frontend:
 
@@ -96,20 +115,11 @@ STAFF_FRONTEND_API_MODE=http
 STAFF_BACKEND_URL=http://127.0.0.1:5081
 ```
 
-В compose задать те же переменные в `.env`; для контейнеров URL обычно
-`http://teacher-api:8080`. Пересоздать frontend. Изменять страницы не нужно.
-Режимы не смешиваются: при `http` ошибки настоящего API не подменяются mock.
-
 JWT хранится в httpOnly cookie `practice_staff_session`, отправляется backend
 как `Authorization: Bearer`. Cookie не доступна клиентскому JavaScript.
 На localhost Secure не устанавливается; при HTTPS устанавливается.
-Права проверяются mock-сервисом сейчас и должны проверяться настоящим backend,
-даже если пользователь вручную вызывает API или открывает чужую карточку.
-
-Важно: это frontend-прототип. Mock хранит демопароли и файлы в JSON и не является
-реализацией production-аутентификации или файлового сервиса. Не публиковать его
-с реальными персональными данными. При подключении готового backend требуется
-полноценная серверная проверка сессии, прав, загрузок и бизнес-правил.
+При 401 cookie очищается, а интерфейс переходит на `/staff/login?expired=1`.
+Права проверяются настоящим backend при каждом запросе, включая прямые вызовы API.
 
 ## Рабочие разделы
 
@@ -275,10 +285,9 @@ audit-logs. Поля форм перечислены в `apps/student-web/src/li
 - `apps/student-web/src/components/staff` — оболочка, формы, таблицы и рабочие карточки.
 - `apps/student-web/src/lib/staff/model.ts` — типы, ресурсы, поля, русские названия.
 - `apps/student-web/src/lib/staff/client.ts` — общий HTTP-клиент.
-- `apps/student-web/src/app/api/staff/[...path]/route.ts` — mock/http proxy и cookie.
-- `apps/student-web/src/lib/staff/mock-api.ts` — временные API-операции и права.
-- `apps/student-web/src/lib/staff/mock-store.ts` — демоданные и сохранение JSON.
-- `apps/student-web/src/lib/staff/workbook.ts` — XLSX-шаблон/предпросмотр.
+- `apps/student-web/src/app/api/staff/[...path]/route.ts` — HTTP-proxy в `staff-api` и cookie.
+- `apps/staff-api/PracticeManager.Staff.Api/Controllers/WorkspaceController.cs` — BFF-контракт
+  `/workspace`, `/lookups`, `/dashboard`, этапы, документы, шаблоны и задания.
 
 ## Проверки и ограничения
 

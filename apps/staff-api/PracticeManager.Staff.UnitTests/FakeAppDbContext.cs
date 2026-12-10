@@ -35,7 +35,9 @@ internal sealed class FakeAppDbContext : IAppDbContext
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<PracticeType> PracticeTypes => Set<PracticeType>();
     public DbSet<Practice> Practices => Set<Practice>();
+    public DbSet<PracticeGroup> PracticeGroups => Set<PracticeGroup>();
     public DbSet<PracticeStage> PracticeStages => Set<PracticeStage>();
+    public DbSet<StageGroup> StageGroups => Set<StageGroup>();
     public DbSet<PracticeParticipant> PracticeParticipants => Set<PracticeParticipant>();
     public DbSet<ParticipantStage> ParticipantStages => Set<ParticipantStage>();
     public DbSet<PracticeTask> Tasks => Set<PracticeTask>();

@@ -1,8 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, BriefcaseBusiness, CalendarDays, FileText, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, BriefcaseBusiness, CalendarDays, ChevronDown, ChevronUp, FileText, Users } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { teacherApi, teacherQueryKeys, errorMessage } from "@/lib/api";
 import { formatDate, formatDateTime, relativeDays } from "@/lib/format";
 import { stageTone } from "@/lib/statuses";
@@ -11,6 +12,7 @@ import { Card, EmptyState, ErrorState, PageHeader, SkeletonCard, SkeletonTable, 
 
 export function TeacherDashboardView() {
   const query = useQuery({ queryKey: teacherQueryKeys.dashboard, queryFn: teacherApi.dashboard });
+  const [deadlinesOpen, setDeadlinesOpen] = useState(false);
 
   if (query.isError) {
     return <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />;
@@ -36,6 +38,8 @@ export function TeacherDashboardView() {
   const activePractices = practices.filter((p) => p.status !== "completed");
   const studentsInProgress = practices.reduce((sum, p) => sum + p.studentsInProgress, 0);
   const problemStages = d.overdueStages;
+  const sortedDeadlines = [...d.upcomingDeadlines].sort((a, b) => a.date.localeCompare(b.date));
+  const visibleDeadlines = deadlinesOpen ? sortedDeadlines : sortedDeadlines.slice(0, 3);
 
   return (
     <>
@@ -149,18 +153,28 @@ export function TeacherDashboardView() {
       </Card>
 
       <Card>
-        <div className="card-header">
+        <div className="card-header flex-wrap gap-3">
           <div>
             <h2 className="section-title">Ближайшие сроки</h2>
-            <p className="section-subtitle">Окончание практик и проверки документов</p>
+            <p className="section-subtitle">
+              {deadlinesOpen
+                ? "Все ближайшие задания, документы и окончания практик"
+                : `Самые горячие сроки${sortedDeadlines.length > 3 ? ` · показаны 3 из ${sortedDeadlines.length}` : ""}`}
+            </p>
           </div>
+          {sortedDeadlines.length > 3 && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeadlinesOpen((value) => !value)}>
+              {deadlinesOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+              {deadlinesOpen ? "Свернуть" : `Показать все (${sortedDeadlines.length})`}
+            </button>
+          )}
         </div>
-        {d.upcomingDeadlines.length === 0 ? (
+        {sortedDeadlines.length === 0 ? (
           <EmptyState icon={CalendarDays} title="Ближайших сроков нет" />
         ) : (
           <div className="flex flex-col divide-y divide-line-soft">
-            {d.upcomingDeadlines.slice(0, 5).map((deadline) => (
-              <DeadlineRow key={`${deadline.participantId}-${deadline.date}-${deadline.kind}`} deadline={deadline} />
+            {visibleDeadlines.map((deadline) => (
+              <DeadlineRow key={`${deadline.participantId}-${deadline.date}-${deadline.kind}-${deadline.title}`} deadline={deadline} />
             ))}
           </div>
         )}

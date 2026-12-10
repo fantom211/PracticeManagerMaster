@@ -58,8 +58,8 @@ public static class WebApplicationExtensions
                         context.HandleResponse();
                         var problem = new ProblemDetails
                         {
-                            Type = "urn:problem:status-401", Title = "Не авторизован", Status = 401,
-                            Detail = "Представьте действительный токен доступа", Instance = context.Request.Path
+                            Type = "urn:problem:status-401", Title = "Требуется вход", Status = 401,
+                            Detail = "Сессия истекла. Войдите в кабинет заново.", Instance = context.Request.Path
                         };
                         problem.Extensions["traceId"] = context.HttpContext.TraceIdentifier;
                         await WriteProblemAsync(context.Response, problem, StatusCodes.Status401Unauthorized);

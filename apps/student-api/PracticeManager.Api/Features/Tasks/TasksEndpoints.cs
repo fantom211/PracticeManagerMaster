@@ -14,7 +14,7 @@ public static class TasksEndpoints
             var tasks = await db.Tasks
                 .Where(t => t.Participant!.StudentId == current.StudentId)
                 .OrderBy(t => t.Deadline)
-                .Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline,
+                .Select(t => new TaskItem(t.Id, t.Title, t.Description, t.Deadline ?? default,
                     StatusLabels.CamelCase(t.Status), StatusLabels.Task(t.Status), t.TeacherComment, t.IsGroup))
                 .ToListAsync();
 

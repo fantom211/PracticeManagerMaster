@@ -47,7 +47,7 @@ const pageMeta: Record<string, { title: string; subtitle: string }> = {
   },
   "/assignments": {
     title: "Задания",
-    subtitle: "Задания по практикам и отчёт студента",
+    subtitle: "Задания преподавателя и отчёты по практикам",
   },
   "/progress": {
     title: "Академический прогресс",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Award, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CheckCircle2, ClipboardList, Send } from "lucide-react";
+import { ArrowLeft, Award, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CheckCircle2, ClipboardList, Play, Send } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -28,11 +28,12 @@ export function TeacherStudentDetailView() {
     queryFn: () => teacherApi.tasks(studentId),
   });
 
-  const completeStageMutation = useMutation({
-    mutationFn: (stageId: string) => teacherApi.completeStage(studentId, stageId),
+  const setStageStatusMutation = useMutation({
+    mutationFn: (input: { stageId: string; status: string }) =>
+      teacherApi.setParticipantStage(studentId, input.stageId, input.status),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: teacherQueryKeys.studentPractice(studentId) });
-      notify("Этап практики отмечен как завершённый.");
+      notify("Статус этапа обновлён.");
     },
     onError: (error: unknown) => notify(errorMessage(error), "error"),
   });
@@ -159,13 +160,14 @@ export function TeacherStudentDetailView() {
                 stageName={stage.name}
                 status={stage.status}
                 statusLabel={stage.statusLabel}
+                isCurrent={detail.currentStage?.id === stage.id}
                 isOverdue={stage.isOverdue}
                 hasProblems={stage.hasProblems}
                 plannedEnd={stage.plannedEnd}
                 completedHours={stage.completedHours}
                 plannedHours={stage.plannedHours}
-                onComplete={() => completeStageMutation.mutate(stage.id)}
-                completePending={completeStageMutation.isPending}
+                onSetStatus={(status) => setStageStatusMutation.mutate({ stageId: stage.id, status })}
+                pending={setStageStatusMutation.isPending}
               />
             ))}
           </div>
@@ -243,33 +245,36 @@ function StageCard({
   stageName,
   status,
   statusLabel,
+  isCurrent,
   isOverdue,
   hasProblems,
   plannedEnd,
   completedHours,
   plannedHours,
-  onComplete,
-  completePending,
+  onSetStatus,
+  pending,
 }: {
   stageName: string;
   status: string;
   statusLabel: string;
+  isCurrent: boolean;
   isOverdue: boolean;
   hasProblems: boolean;
   plannedEnd: string | null;
   completedHours: number;
   plannedHours: number;
-  onComplete: () => void;
-  completePending: boolean;
+  onSetStatus: (status: string) => void;
+  pending: boolean;
 }) {
   const tone = hasProblems || isOverdue ? "danger" : stageTone(status);
   return (
-    <div className="rounded-xl border border-line p-4">
+    <div className={`rounded-xl border p-4 ${isCurrent ? "border-primary bg-[#FAFCFF]" : "border-line"}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-semibold uppercase tracking-wide text-primary">Учебный план</span>
             <StatusPill label={statusLabel} tone={tone} />
+            {isCurrent && <StatusPill label="Текущий этап" tone="success" dot={false} />}
             {isOverdue && <StatusPill label="Просрочен" tone="danger" dot={false} />}
           </div>
           <h3 className="mt-1 text-[15px] font-semibold text-ink">{stageName}</h3>
@@ -281,13 +286,25 @@ function StageCard({
           <div className="mt-1">{plannedEnd ? `До: ${formatDate(plannedEnd)}` : "Сроки не заданы"}</div>
         </div>
       </div>
-      <div className="mt-4">
+      <div className="mt-4 flex flex-wrap gap-2">
+        {status !== "inProgress" && (
+          <Button variant="secondary" size="sm" disabled={pending} onClick={() => onSetStatus("inProgress")}>
+            <Play size={15} /> Сделать текущим
+          </Button>
+        )}
         {status !== "completed" ? (
-          <Button variant="secondary" size="sm" disabled={completePending} onClick={onComplete}>
-            <CheckCircle2 size={15} /> Отметить этап завершённым
+          <Button variant="primary" size="sm" disabled={pending} onClick={() => onSetStatus("completed")}>
+            <CheckCircle2 size={15} /> Завершить этап
           </Button>
         ) : (
-          <span className="text-[12px] text-muted">Этап завершён.</span>
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => onSetStatus("inProgress")}>
+            <Play size={15} /> Вернуть в работу
+          </Button>
+        )}
+        {status !== "notStarted" && (
+          <Button variant="ghost" size="sm" disabled={pending} onClick={() => onSetStatus("notStarted")}>
+            Запланировать
+          </Button>
         )}
       </div>
     </div>

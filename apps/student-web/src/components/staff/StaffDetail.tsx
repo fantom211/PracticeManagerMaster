@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -33,6 +32,7 @@ import {
 } from "@/lib/staff/client";
 import { useStaffUser } from "./StaffShell";
 import { CreateTaskButton } from "./TaskComposer";
+import { DocumentsWorkspace } from "./DocumentsWorkspace";
 import {
   Cell,
   DeleteButton,
@@ -129,6 +129,14 @@ export function StaffDetail({
             ["assignment", "Отчёт по заданию"],
             ["assessment", "Оценка"],
           ]
+        : resource === "students"
+          ? [
+              ["overview", "Профиль"],
+              ["documents", "Документы"],
+              ["tasks", "Задания"],
+              ["diary", "Дневник"],
+              ["assessment", "Оценки"],
+            ]
         : resource === "curriculum-plans"
           ? [
               ["overview", "Информация"],
@@ -167,7 +175,7 @@ export function StaffDetail({
       : [];
   const listHref =
     resource === "participants"
-      ? `/staff/practices/${row?.practiceId}?tab=participants`
+      ? `/staff/practices/${row?.practiceId}?manage=1&tab=participants`
       : resource === "documents"
         ? `/staff/participants/${row?.participantId}?tab=documents&stageId=${row?.practiceStageId}`
         : `/staff/${resource}`;
@@ -187,12 +195,30 @@ export function StaffDetail({
   };
   return (
     <>
-      <Link href={listHref} className="staff-back">
+      <button
+        type="button"
+        className="staff-back"
+        onClick={() => {
+          let previous = "";
+          try {
+            const stack: string[] = JSON.parse(
+              sessionStorage.getItem("staff:history") ?? "[]",
+            );
+            previous =
+              [...stack].reverse().find((path) => path !== pathname) ?? "";
+          } catch {
+            /* ignore */
+          }
+          if (previous) router.back();
+          else router.push(listHref);
+        }}
+      >
         <ArrowLeft size={15} />
-        {resource === "participants"
-          ? "К практике"
-          : (resources[resource]?.title ?? "Назад")}
-      </Link>
+        Назад
+        {resource === "participants" && (
+          <span className="staff-back-context">· к практике</span>
+        )}
+      </button>
       <StaffState loading={query.isPending} error={query.error} />
       {row && (
         <>
@@ -246,9 +272,13 @@ export function StaffDetail({
                   role="tab"
                   aria-selected={tab === key}
                   className={tab === key ? "selected" : ""}
-                  onClick={() =>
-                    router.replace(`${pathname}?tab=${key}`, { scroll: false })
-                  }
+                  onClick={() => {
+                    const next = new URLSearchParams(search.toString());
+                    next.set("tab", key);
+                    router.replace(`${pathname}?${next.toString()}`, {
+                      scroll: false,
+                    });
+                  }}
                 >
                   {label}
                 </button>
@@ -750,6 +780,7 @@ export function StaffDetail({
                       "plannedStart",
                       "plannedEnd",
                       "plannedHours",
+                      "teacherId",
                     ]}
                     actions={
                       user.role === "admin"
@@ -822,17 +853,30 @@ export function StaffDetail({
                   />
                 </>
               )}
+              {resource === "students" && tab === "documents" && (
+                <section className="staff-section staff-documents-tab">
+                  <DocumentsWorkspace studentId={id} embedded />
+                </section>
+              )}
+              {resource === "students" && tab === "tasks" && (
+                <StudentTasks studentId={id} />
+              )}
+              {resource === "students" && tab === "diary" && (
+                <StudentDiary studentId={id} />
+              )}
+              {resource === "students" && tab === "assessment" && (
+                <StudentAssessments studentId={id} />
+              )}
+              {resource === "participants" && tab === "documents" && (
+                <section className="staff-section staff-documents-tab">
+                  <DocumentsWorkspace participantId={id} embedded />
+                </section>
+              )}
               {resource === "participants" &&
-                ["documents", "tasks", "diary"].includes(tab) && (
+                ["tasks", "diary"].includes(tab) && (
                   <>
                     <div className="staff-section-heading">
-                      <h2>
-                        {tab === "diary"
-                          ? "Дневник"
-                          : tab === "documents"
-                            ? "Документы"
-                            : "Задания"}
-                      </h2>
+                      <h2>{tab === "diary" ? "Дневник" : "Задания"}</h2>
                       {tab === "tasks" && (
                         <CreateTaskButton participantId={id}/>
                       )}
@@ -840,11 +884,9 @@ export function StaffDetail({
                     <RelatedRows
                       path={`participants/${id}/${tab}`}
                       columns={
-                        tab === "documents"
-                          ? ["name", "status", "dueDate", "printStatus"]
-                          : tab === "tasks"
-                            ? ["title", "deadline", "status"]
-                            : ["date", "workDescription", "supervisorMark"]
+                        tab === "tasks"
+                          ? ["title", "deadline", "status"]
+                          : ["date", "workDescription", "supervisorMark"]
                       }
                       href={
                         tab === "diary"
@@ -1122,29 +1164,30 @@ function AssessmentPanel({
     queryFn: () =>
       staffRequest<Row | null>(`participants/${participantId}/assessment`),
   });
+  const assessment = query.data ?? null;
   return (
     <section className="staff-section">
       <div className="staff-section-heading">
         <h2>Итоговая оценка</h2>
         <button
           className="btn btn-primary"
-          onClick={() => edit(query.data ?? null)}
+          onClick={() => edit(assessment)}
         >
           <Pencil size={16} />
-          {query.data ? "Изменить оценку" : "Выставить оценку"}
+          {assessment ? "Изменить оценку" : "Выставить оценку"}
         </button>
       </div>
       <StaffState
         loading={query.isPending}
         error={query.error}
-        empty={query.data === null}
+        empty={query.isSuccess && !assessment}
       />
-      {query.data && (
+      {assessment && (
         <dl className="staff-facts staff-facts-grid">
           {["grade", "result", "assessedAt", "comment"].map((key) => (
             <div key={key}>
               <dt>{columnLabels[key] ?? "Дата оценки"}</dt>
-              <dd>{text(query.data?.[key])}</dd>
+              <dd>{text(assessment[key])}</dd>
             </div>
           ))}
         </dl>
@@ -1378,7 +1421,7 @@ function OrganizationContracts({ organizationId }: { organizationId: string }) {
       {q.data && q.data.contracts.length > 0 && (
         <StaffTable
           rows={q.data.contracts}
-          columns={["number", "startDate", "endDate", "status"]}
+          columns={["number", "validFrom", "validTo", "status"]}
           href={(contract) => `/staff/contracts/${contract.id}`}
         />
       )}
@@ -1449,6 +1492,143 @@ function StudentPractices({ studentId }: { studentId: string }) {
         />
       )}
     </>
+  );
+}
+
+function StudentTasks({ studentId }: { studentId: string }) {
+  const q = useQuery({
+    queryKey: ["staff", "student", studentId, "tasks"],
+    queryFn: async () => {
+      const context = await staffRequest<{ participations: Row[] }>(
+        `students/${studentId}/practices`,
+      );
+      const lists = await Promise.all(
+        context.participations.map(async (participation) => {
+          const tasks = await staffRequest<Row[]>(
+            `participants/${participation.participantId}/tasks`,
+          );
+          return tasks.map((task) => ({
+            ...task,
+            practiceName: participation.practiceName,
+            participantId: participation.participantId,
+          }));
+        }),
+      );
+      return lists.flat();
+    },
+  });
+  return (
+    <section className="staff-section">
+      <div className="staff-section-heading">
+        <h2>Задания студента</h2>
+      </div>
+      <StaffState
+        loading={q.isPending}
+        error={q.error}
+        empty={q.data?.length === 0}
+      />
+      {q.data && q.data.length > 0 && (
+        <StaffTable
+          rows={q.data}
+          columns={["title", "practiceName", "deadline", "status"]}
+          href={(task) =>
+            `/staff/participants/${task.participantId}?tab=tasks`
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function StudentDiary({ studentId }: { studentId: string }) {
+  const q = useQuery({
+    queryKey: ["staff", "student", studentId, "diary"],
+    queryFn: async () => {
+      const context = await staffRequest<{ participations: Row[] }>(
+        `students/${studentId}/practices`,
+      );
+      const lists = await Promise.all(
+        context.participations.map(async (participation) => {
+          const entries = await staffRequest<Row[]>(
+            `participants/${participation.participantId}/diary`,
+          );
+          return entries.map((entry) => ({
+            ...entry,
+            practiceName: participation.practiceName,
+            participantId: participation.participantId,
+          }));
+        }),
+      );
+      return lists.flat();
+    },
+  });
+  return (
+    <section className="staff-section">
+      <div className="staff-section-heading">
+        <h2>Дневник студента</h2>
+      </div>
+      <StaffState
+        loading={q.isPending}
+        error={q.error}
+        empty={q.data?.length === 0}
+      />
+      {q.data && q.data.length > 0 && (
+        <StaffTable
+          rows={q.data}
+          columns={["date", "practiceName", "workDescription", "supervisorMark"]}
+          href={(entry) =>
+            `/staff/participants/${entry.participantId}?tab=diary`
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+function StudentAssessments({ studentId }: { studentId: string }) {
+  const q = useQuery({
+    queryKey: ["staff", "student", studentId, "assessments"],
+    queryFn: async () => {
+      const context = await staffRequest<{ participations: Row[] }>(
+        `students/${studentId}/practices`,
+      );
+      const rows = await Promise.all(
+        context.participations.map(async (participation) => {
+          const assessment = await staffRequest<Row | null>(
+            `participants/${participation.participantId}/assessment`,
+          );
+          return assessment
+            ? {
+                ...assessment,
+                practiceName: participation.practiceName,
+                participantId: participation.participantId,
+              }
+            : null;
+        }),
+      );
+      return rows.filter((row) => row !== null) as Row[];
+    },
+  });
+  return (
+    <section className="staff-section">
+      <div className="staff-section-heading">
+        <h2>Оценки студента</h2>
+      </div>
+      <StaffState
+        loading={q.isPending}
+        error={q.error}
+        empty={q.data?.length === 0}
+      />
+      {q.data && q.data.length > 0 && (
+        <StaffTable
+          rows={q.data}
+          columns={["practiceName", "grade", "result", "assessedAt", "comment"]}
+          href={(assessment) =>
+            `/staff/participants/${assessment.participantId}?tab=assessment`
+          }
+        />
+      )}
+    </section>
   );
 }
 

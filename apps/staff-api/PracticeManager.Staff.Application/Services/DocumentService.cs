@@ -39,12 +39,26 @@ public sealed class DocumentService : IDocumentService
         var query = _db.Documents.AsNoTracking().Where(d => visible.Contains(d.Id));
         if (filters.TryGetValue("participantId", out var participant) && Guid.TryParse(participant, out var pid)) query = query.Where(d => d.ParticipantId == pid);
         if (filters.TryGetValue("documentTypeId", out var type) && Guid.TryParse(type, out var tid)) query = query.Where(d => d.DocumentTypeId == tid);
-        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status)) query = query.Where(d => d.Status.ToString() == status);
+        if (filters.TryGetValue("status", out var status) && !string.IsNullOrWhiteSpace(status) &&
+            Enum.TryParse<DocumentStatus>(status, ignoreCase: true, out var parsedStatus))
+            query = query.Where(d => d.Status == parsedStatus);
         if (filters.TryGetValue("practiceId", out var practice) && Guid.TryParse(practice, out var prid))
             query = query.Where(d => _db.PracticeParticipants.Any(p => p.Id == d.ParticipantId && p.PracticeId == prid));
         if (!string.IsNullOrWhiteSpace(paging.Search)) query = query.Where(d => d.Name.Contains(paging.Search));
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderBy(d => d.Name).Skip(paging.Skip).Take(paging.Take).Cast<object>().ToListAsync(cancellationToken);
+        var items = await query.OrderBy(d => d.Name).Skip(paging.Skip).Take(paging.Take)
+            .Select(d => new
+            {
+                d.Id, d.ParticipantId, d.TemplateId, d.DocumentTypeId, d.PracticeStageId, d.Name,
+                d.Status, d.PrintStatus, d.Content, d.CurrentVersionId, d.DueDate, d.IsRequired,
+                d.CreatedAt, d.UpdatedAt, d.ReviewedAt, d.ReviewedByUserId, d.DeletedAt,
+                CurrentVersionNumber = _db.DocumentVersions
+                    .Where(v => v.DocumentId == d.Id)
+                    .Select(v => (int?)v.VersionNumber)
+                    .Max() ?? 0
+            })
+            .Cast<object>()
+            .ToListAsync(cancellationToken);
         return new PagedResult<object>(items, Math.Max(paging.Page, 1), paging.Take, total);
     }
 

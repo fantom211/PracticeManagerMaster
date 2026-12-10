@@ -10,7 +10,6 @@ namespace PracticeManager.Staff.Application.Services;
 
 public sealed class DocumentTemplateService : IDocumentTemplateService
 {
-    private static readonly string[] AllowedCodes = ["contract", "direction", "report", "diary", "individual-plan", "characteristic"];
     private readonly IAppDbContext _db;
     private readonly ICurrentUser _user;
     private readonly IFileStorage _storage;
@@ -48,13 +47,33 @@ public sealed class DocumentTemplateService : IDocumentTemplateService
 
     public async Task<object> CreateAsync(byte[] content, string fileName, JsonElement metadata, CancellationToken cancellationToken = default)
     {
-        RequireAdmin();
+        if (!_user.IsAdmin && _user.TeacherId is null) throw Errors.Forbidden("Недостаточно прав");
         UploadGuard.Validate(content, fileName, [".docx"], 5 * 1024 * 1024);
-        var code = JsonMapper.String(metadata, "code").ToLowerInvariant();
-        if (!AllowedCodes.Contains(code)) throw Errors.Unprocessable("Недопустимый код шаблона");
-        var name = JsonMapper.String(metadata, "name", code == "contract" ? "Договор о практической подготовке" : "Направление на практику");
+        var name = JsonMapper.String(metadata, "name", Path.GetFileNameWithoutExtension(fileName));
+        var code = OptionalString(metadata, "code");
+        if (string.IsNullOrWhiteSpace(code)) code = Slugify(name);
         var practiceTypeId = ParseGuid(metadata, "practiceTypeId");
         var documentTypeId = ParseGuid(metadata, "documentTypeId");
+        var documentTypeName = OptionalString(metadata, "documentTypeName");
+        var activate = metadata.ValueKind == JsonValueKind.Object
+            && metadata.TryGetProperty("activate", out var activateValue)
+            && activateValue.ValueKind == JsonValueKind.True;
+        if (documentTypeId == null && !string.IsNullOrWhiteSpace(documentTypeName))
+        {
+            var type = await _db.DocumentTypes.FirstOrDefaultAsync(
+                t => t.Name.ToLower() == documentTypeName.ToLower(), cancellationToken);
+            if (type == null)
+            {
+                type = new DocumentType
+                {
+                    Id = Guid.NewGuid(),
+                    Code = "custom-" + Guid.NewGuid().ToString("N")[..8],
+                    Name = documentTypeName.Trim()
+                };
+                _db.DocumentTypes.Add(type);
+            }
+            documentTypeId = type.Id;
+        }
         var module = OptionalString(metadata, "professionalModule");
 
         using var stream = new MemoryStream(content);
@@ -67,12 +86,14 @@ public sealed class DocumentTemplateService : IDocumentTemplateService
         {
             Id = Guid.NewGuid(), Code = code, Name = name, DocumentTypeId = documentTypeId, PracticeTypeId = practiceTypeId,
             ProfessionalModule = module, FileName = fileName, FilePath = stored.RelativePath, Sha256 = stored.Sha256,
-            Version = siblings.Select(t => t.Version).DefaultIfEmpty(0).Max() + 1, IsActive = false,
+            Version = siblings.Select(t => t.Version).DefaultIfEmpty(0).Max() + 1, IsActive = activate,
             CreatedAt = _clock.GetUtcNow()
         };
         var path = _storage.FullPath(stored.RelativePath);
         var issues = _renderer.ValidateTemplate(path, code);
         if (issues.Count > 0) throw Errors.Unprocessable("Шаблон прошел проверку с замечаниями: " + string.Join("; ", issues));
+        if (activate)
+            foreach (var sibling in siblings.Where(t => t.IsActive)) sibling.IsActive = false;
         template.PlaceholdersJson = JsonSerializer.Serialize(new { tokens = TokenDictionary.All, blocks = TokenDictionary.Blocks });
         _db.DocumentTemplates.Add(template);
         await _db.SaveChangesAsync(cancellationToken);
@@ -84,8 +105,39 @@ public sealed class DocumentTemplateService : IDocumentTemplateService
         RequireAdmin();
         var template = await _db.DocumentTemplates.FindAsync([id], cancellationToken) ?? throw Errors.NotFound("Шаблон не найден");
         JsonMapper.Apply(body, template, "Id", "Code", "FilePath", "FileName", "Sha256", "Version", "CreatedAt", "PlaceholdersJson");
-        if (!AllowedCodes.Contains(template.Code)) throw Errors.Unprocessable("Недопустимый код шаблона");
+        var documentTypeName = OptionalString(body, "documentTypeName");
+        if (!string.IsNullOrWhiteSpace(documentTypeName))
+            template.DocumentTypeId = (await ResolveDocumentTypeAsync(documentTypeName, cancellationToken)).Id;
         await _db.SaveChangesAsync(cancellationToken);
+        return template;
+    }
+
+    public async Task<object> ReplaceFileAsync(Guid id, byte[] content, string fileName, CancellationToken cancellationToken = default)
+    {
+        RequireAdmin();
+        var template = await _db.DocumentTemplates.FindAsync([id], cancellationToken) ?? throw Errors.NotFound("Шаблон не найден");
+        UploadGuard.Validate(content, fileName, [".docx"], 5 * 1024 * 1024);
+        using (var stream = new MemoryStream(content))
+        using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read))
+        {
+            if (archive.GetEntry("[Content_Types].xml") is null)
+                throw Errors.UnsupportedMedia("Файл не является DOCX: отсутствует [Content_Types].xml");
+        }
+        var stored = await _storage.SaveAsync(content, "templates", fileName,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document", cancellationToken);
+        var path = _storage.FullPath(stored.RelativePath);
+        var issues = _renderer.ValidateTemplate(path, template.Code);
+        if (issues.Count > 0)
+            throw Errors.Unprocessable("Шаблон не прошёл проверку: " + string.Join("; ", issues));
+        var previousPath = template.FilePath;
+        template.FilePath = stored.RelativePath;
+        template.FileName = fileName;
+        template.Sha256 = stored.Sha256;
+        template.Version += 1;
+        template.PlaceholdersJson = JsonSerializer.Serialize(new { tokens = TokenDictionary.All, blocks = TokenDictionary.Blocks });
+        await _db.SaveChangesAsync(cancellationToken);
+        if (!string.IsNullOrWhiteSpace(previousPath) && previousPath != stored.RelativePath)
+            await _storage.DeleteAsync(previousPath, cancellationToken);
         return template;
     }
 
@@ -146,6 +198,31 @@ public sealed class DocumentTemplateService : IDocumentTemplateService
         {
             return new { tokens = Array.Empty<string>(), blocks = Array.Empty<string>() };
         }
+    }
+
+    private async Task<DocumentType> ResolveDocumentTypeAsync(string name, CancellationToken cancellationToken)
+    {
+        var normalized = name.Trim();
+        var type = await _db.DocumentTypes.FirstOrDefaultAsync(
+            t => t.Name.ToLower() == normalized.ToLower(), cancellationToken);
+        if (type != null) return type;
+        type = new DocumentType
+        {
+            Id = Guid.NewGuid(),
+            Code = "custom-" + Guid.NewGuid().ToString("N")[..8],
+            Name = normalized
+        };
+        _db.DocumentTypes.Add(type);
+        return type;
+    }
+
+    private static string Slugify(string value)
+    {
+        var normalized = value.Trim().ToLowerInvariant().Replace(' ', '-');
+        var result = new string(normalized.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_').ToArray());
+        return string.IsNullOrWhiteSpace(result)
+            ? "custom-" + Guid.NewGuid().ToString("N")[..8]
+            : result;
     }
 
     private static Guid? ParseGuid(JsonElement body, string name)

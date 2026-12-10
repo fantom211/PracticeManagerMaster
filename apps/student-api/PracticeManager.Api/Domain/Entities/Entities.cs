@@ -112,13 +112,13 @@ public class ProfessionalModule
 public class CurriculumPractice
 {
     public Guid Id { get; set; }
-    public Guid ProfessionalModuleId { get; set; }
+    public Guid? ProfessionalModuleId { get; set; }
     public ProfessionalModule? ProfessionalModule { get; set; }
-    public Guid PracticeTypeId { get; set; }
+    public Guid? PracticeTypeId { get; set; }
     public PracticeType? PracticeType { get; set; }
     public string Name { get; set; } = "";
-    public int Course { get; set; }
-    public int Semester { get; set; }
+    public int? Course { get; set; }
+    public int? Semester { get; set; }
     public int TotalHours { get; set; }
     public int Order { get; set; }
 
@@ -129,11 +129,11 @@ public class CurriculumPractice
 public class Practice
 {
     public Guid Id { get; set; }
-    public Guid GroupId { get; set; }
+    public Guid? GroupId { get; set; }
     public StudentGroup? Group { get; set; }
-    public Guid TeacherId { get; set; }
+    public Guid? TeacherId { get; set; }
     public Teacher? Teacher { get; set; }
-    public Guid PracticeTypeId { get; set; }
+    public Guid? PracticeTypeId { get; set; }
     public PracticeType? PracticeType { get; set; }
     public Guid? ProfessionalModuleId { get; set; }
     public ProfessionalModule? Module { get; set; }
@@ -141,8 +141,8 @@ public class Practice
     public CurriculumPractice? CurriculumPractice { get; set; }
     public string Name { get; set; } = "";
     public string ProfessionalModule { get; set; } = "";
-    public int Course { get; set; }
-    public int Hours { get; set; }
+    public int? Course { get; set; }
+    public int? Hours { get; set; }
     public DateOnly StartDate { get; set; }
     public DateOnly EndDate { get; set; }
     public ParticipantStatus Status { get; set; }
@@ -164,11 +164,11 @@ public class PracticeStage
     public int Order { get; set; }
     public string Name { get; set; } = "";
     public string? Description { get; set; }
-    public int Course { get; set; }
-    public int Semester { get; set; }
+    public int? Course { get; set; }
+    public int? Semester { get; set; }
     public DateOnly? PlannedStart { get; set; }
     public DateOnly? PlannedEnd { get; set; }
-    public int PlannedHours { get; set; }
+    public int? PlannedHours { get; set; }
     public bool IsArchived { get; set; }
 }
 
@@ -206,18 +206,18 @@ public class ParticipantStage
     public Guid StageId { get; set; }
     public PracticeStage? Stage { get; set; }
     public StageStatus Status { get; set; }
-    public int CompletedHours { get; set; }
+    public int? CompletedHours { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
 }
 
 public class Task
 {
     public Guid Id { get; set; }
-    public Guid ParticipantId { get; set; }
+    public Guid? ParticipantId { get; set; }
     public PracticeParticipant? Participant { get; set; }
     public string Title { get; set; } = "";
     public string? Description { get; set; }
-    public DateOnly Deadline { get; set; }
+    public DateOnly? Deadline { get; set; }
     public Enums.TaskStatus Status { get; set; }
     public string? TeacherComment { get; set; }
     public bool IsGroup { get; set; }
@@ -286,7 +286,7 @@ public class PracticeTypeDocumentType
     public DocumentType? DocumentType { get; set; }
     public bool IsRequired { get; set; }
     public int Order { get; set; }
-    public int StageOrder { get; set; }
+    public int? StageOrder { get; set; }
 }
 
 public class DocumentTemplate

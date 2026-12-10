@@ -57,7 +57,7 @@ public static class DocumentsEndpoints
         })
         .WithName("GetDocumentComments");
 
-        group.MapDelete("/{id:guid}", async (Guid id, AppDbContext db, CurrentStudentProvider current, DocumentStatusPolicy statusPolicy) =>
+        group.MapDelete("/{id:guid}", async (Guid id, AppDbContext db, CurrentStudentProvider current, DocumentStatusPolicy statusPolicy, TeacherNotificationWriter notifications) =>
         {
             var document = await LoadDocument(db, id, current.StudentId);
             if (document == null)
@@ -77,6 +77,8 @@ public static class DocumentsEndpoints
             // Soft delete only: versions and files stay on disk and in the database for audit.
             document.DeletedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(document.ParticipantId, "Документ удалён",
+                $"{document.Name}: студент удалил документ", $"/documents/{document.Id}");
             return Results.NoContent();
         })
         .WithName("DeleteDocument");
@@ -194,7 +196,7 @@ public static class DocumentsEndpoints
         .WithName("GenerateDocument");
 
         group.MapPost("/{id:guid}/versions", async (Guid id, HttpRequest httpRequest, AppDbContext db, CurrentStudentProvider current,
-            FileStorage storage, DocumentStatusPolicy statusPolicy, ILogger<Program> logger) =>
+            FileStorage storage, DocumentStatusPolicy statusPolicy, TeacherNotificationWriter notifications, ILogger<Program> logger) =>
         {
             if (!httpRequest.HasFormContentType)
             {
@@ -263,6 +265,8 @@ public static class DocumentsEndpoints
             await db.SaveChangesAsync();
 
             logger.LogInformation("Uploaded new version {Version} for document {DocumentId}", nextVersionNumber, document.Id);
+            await notifications.WriteForParticipantAsync(document.ParticipantId, "Новая версия документа",
+                $"{document.Name}: загружена версия v{nextVersionNumber}", $"/documents/{document.Id}");
 
             var reloaded = await LoadDocument(db, id, current.StudentId);
             return Results.Ok(DocumentDtoMapper.ToDetail(reloaded!));
@@ -270,7 +274,7 @@ public static class DocumentsEndpoints
         .WithName("UploadDocumentVersion")
         .DisableAntiforgery();
 
-        group.MapPut("/{id:guid}/content", async (Guid id, SaveContentRequest request, AppDbContext db, CurrentStudentProvider current) =>
+        group.MapPut("/{id:guid}/content", async (Guid id, SaveContentRequest request, AppDbContext db, CurrentStudentProvider current, TeacherNotificationWriter notifications) =>
         {
             var document = await LoadDocument(db, id, current.StudentId);
             if (document == null)
@@ -295,13 +299,15 @@ public static class DocumentsEndpoints
             }
             document.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(document.ParticipantId, "Документ изменён",
+                $"{document.Name}: студент обновил содержание", $"/documents/{document.Id}");
 
             var reloaded = await LoadDocument(db, id, current.StudentId);
             return Results.Ok(DocumentDtoMapper.ToDetail(reloaded!));
         })
         .WithName("SaveDocumentContent");
 
-        group.MapPost("/{id:guid}/submit", async (Guid id, AppDbContext db, CurrentStudentProvider current, DocumentStatusPolicy statusPolicy) =>
+        group.MapPost("/{id:guid}/submit", async (Guid id, AppDbContext db, CurrentStudentProvider current, DocumentStatusPolicy statusPolicy, TeacherNotificationWriter notifications) =>
         {
             var document = await LoadDocument(db, id, current.StudentId);
             if (document == null)
@@ -317,6 +323,8 @@ public static class DocumentsEndpoints
             document.Status = statusPolicy.Apply(document.Status, DocumentTransitionTrigger.Submit);
             document.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
+            await notifications.WriteForParticipantAsync(document.ParticipantId, "Документ на проверке",
+                $"{document.Name}: студент отправил документ на проверку", $"/documents/{document.Id}");
 
             var reloaded = await LoadDocument(db, id, current.StudentId);
             return Results.Ok(DocumentDtoMapper.ToDetail(reloaded!));

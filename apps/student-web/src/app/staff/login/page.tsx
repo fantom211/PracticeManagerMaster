@@ -1,105 +1,105 @@
 "use client";
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, GraduationCap, LogIn } from "lucide-react";
-import { staffWrite } from "@/lib/staff/client";
-import type { StaffUser } from "@/lib/staff/model";
 
-export default function Login() {
-  const router = useRouter(),
-    cache = useQueryClient();
-  const [email, setEmail] = useState("teacher@example.com"),
-    [password, setPassword] = useState("Teacher123!"),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, Eye, EyeOff, GraduationCap, LoaderCircle } from "lucide-react";
+import { staffRequest } from "@/lib/staff/client";
+import { StaffError } from "@/lib/staff/client";
+
+export default function StaffLoginPage() {
+  const router = useRouter();
+  const cache = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("expired")
+      ? "Сессия истекла. Войдите в кабинет заново."
+      : "",
+  );
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setError("");
     setBusy(true);
+    setError("");
     try {
-      await staffWrite<StaffUser>("auth/login", { email, password });
+      await staffRequest("auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
       cache.removeQueries({ queryKey: ["staff"] });
-      router.push("/staff/dashboard");
-    } catch (error) {
-      setError((error as Error).message);
+      router.replace("/staff/dashboard");
+    } catch (reason) {
+      setError(reason instanceof StaffError ? reason.message : "Не удалось войти в кабинет.");
     } finally {
       setBusy(false);
     }
   }
+
   return (
-    <main className="staff-auth">
-      <div className="staff-login-panel">
-        <span className="logo-tile">
-          <GraduationCap size={26} />
-        </span>
-        <div>
-          <h1 className="text-[26px] font-bold">Кабинет сотрудника</h1>
-          <p className="mt-2 text-[14px] text-muted">Практическая подготовка</p>
+    <main className="flex min-h-screen items-center justify-center bg-app p-5">
+      <div className="w-full max-w-md">
+        <div className="mb-6 flex items-center justify-center gap-3">
+          <span className="logo-tile"><GraduationCap size={26} /></span>
+          <div>
+            <div className="text-[17px] font-bold text-ink">Практическая подготовка</div>
+            <div className="text-[12px] text-muted">Кабинет сотрудника</div>
+          </div>
         </div>
-        <div className="staff-segment" role="group" aria-label="Учётная запись">
-          <button
-            type="button"
-            className={email === "teacher@example.com" ? "selected" : ""}
-            onClick={() => {
-              setEmail("teacher@example.com");
-              setPassword("Teacher123!");
-            }}
-          >
-            Преподаватель
-          </button>
-          <button
-            type="button"
-            className={email === "admin@example.com" ? "selected" : ""}
-            onClick={() => {
-              setEmail("admin@example.com");
-              setPassword("Admin123!");
-            }}
-          >
-            Учебная часть
-          </button>
-        </div>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <label className="staff-field">
-            Email
+        <form onSubmit={submit} className="card flex flex-col gap-5">
+          <div>
+            <h1 className="text-[24px] font-bold text-ink">Вход в кабинет</h1>
+            <p className="mt-1 text-[13px] text-muted">Используйте учётную запись преподавателя или учебной части.</p>
+          </div>
+          <label className="label">
+            Электронная почта
             <input
-              className="input"
+              className="input mt-1"
               type="email"
               autoComplete="username"
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
+              placeholder="name@college.ru"
             />
           </label>
-          <label className="staff-field">
+          <label className="label">
             Пароль
-            <input
-              className="input"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
+            <div className="relative">
+              <input
+                className="input mt-1 pr-11"
+                type={showPassword ? "text" : "password"}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted"
+                title={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"}
+                onClick={() => setShowPassword((value) => !value)}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </label>
-          {error && (
-            <p role="alert" className="text-[13px] text-danger">
-              {error}
-            </p>
-          )}
-          <button className="btn btn-primary w-full" disabled={busy}>
-            <LogIn size={17} />
+          {error && <div className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger" role="alert">{error}</div>}
+          <button className="btn btn-primary justify-center" disabled={busy}>
+            {busy ? <LoaderCircle size={18} className="animate-spin" /> : <ArrowRight size={18} />}
             {busy ? "Вход…" : "Войти"}
           </button>
         </form>
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-2 text-[13px] text-muted"
-        >
-          <ArrowLeft size={15} />
-          Кабинет студента
-        </Link>
+        <div className="mt-5 text-center">
+          <a href="/dashboard" className="text-[13px] font-medium text-primary hover:text-primary-hover">
+            Перейти в кабинет студента
+          </a>
+        </div>
       </div>
     </main>
   );

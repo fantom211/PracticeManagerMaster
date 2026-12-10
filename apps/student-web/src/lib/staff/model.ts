@@ -13,7 +13,6 @@ export type StaffUser = {
   displayName: string;
   role: Role;
   teacherId: string | null;
-  mode?: string;
 };
 export type PageResult = {
   items: Row[];
@@ -92,40 +91,39 @@ export const resources: Record<string, Resource> = {
   practices: {
     title: "Практики",
     singular: "Практика",
-    columns: ["name", "groupId", "teacherId", "startDate", "endDate", "status"],
+    columns: ["code", "name", "groupId", "teacherId", "status"],
     fields: [
       name,
-      reference("groupId", "Группа", "groups"),
+      reference(
+        "professionalModuleId",
+        "Профессиональный модуль",
+        "professional-modules",
+      ),
+      reference("practiceTypeId", "Вид практики", "practice-types"),
       {
         key: "groupIds",
-        label: "Дополнительные группы",
+        label: "Группы",
         reference: "groups",
         type: "multiselect",
       },
-      reference("teacherId", "Руководитель", "teachers"),
-      reference("practiceTypeId", "Вид практики", "practice-types"),
-      reference(
-        "curriculumPracticeId",
-        "Строка учебного плана",
-        "curriculum-practices",
-        false,
-      ),
+      reference("teacherId", "Руководитель практики", "teachers"),
       {
-        key: "professionalModule",
-        label: "Профессиональный модуль",
-        required: true,
-      },
-      { key: "course", label: "Курс", type: "number", required: true },
-      { key: "hours", label: "Часы", type: "number", required: true },
-      { key: "startDate", label: "Начало", type: "date", required: true },
-      { key: "endDate", label: "Окончание", type: "date", required: true },
+        key: "curriculumPracticeId",
+        label: "Строка учебного плана",
+        reference: "curriculum-practices",
+        type: "select",
+        required: false,
+      },      { key: "course", label: "Курс", type: "number" },
+      { key: "hours", label: "Часы", type: "number" },
+      { key: "startDate", label: "Начало", type: "date" },
+      { key: "endDate", label: "Окончание", type: "date" },
     ],
   },
   students: {
     title: "Студенты",
     singular: "Студент",
     admin: true,
-    columns: ["lastName", "firstName", "groupId", "studentNumber", "email"],
+    columns: ["fullName", "groupId", "studentNumber", "email"],
     fields: [
       ...person,
       reference("groupId", "Группа", "groups"),
@@ -165,7 +163,7 @@ export const resources: Record<string, Resource> = {
     title: "Преподаватели",
     singular: "Преподаватель",
     admin: true,
-    columns: ["lastName", "firstName", "position", "phone", "email"],
+    columns: ["fullName", "position", "phone", "email"],
     fields: [
       ...person,
       { key: "position", label: "Должность" },
@@ -280,7 +278,6 @@ export const resources: Record<string, Resource> = {
     admin: true,
     columns: ["code", "name", "description"],
     fields: [
-      { key: "code", label: "Код", required: true },
       name,
       { key: "description", label: "Описание", type: "textarea" },
     ],
@@ -348,18 +345,18 @@ export const resources: Record<string, Resource> = {
     title: "Договоры",
     singular: "Договор",
     admin: true,
-    columns: ["number", "organizationId", "startDate", "endDate", "status"],
+    columns: ["number", "organizationId", "validFrom", "validTo", "status"],
     fields: [
       { key: "number", label: "Номер договора", required: true },
       reference("organizationId", "Организация", "organizations"),
       {
-        key: "startDate",
+        key: "validFrom",
         label: "Начало действия",
         type: "date",
         required: true,
       },
       {
-        key: "endDate",
+        key: "validTo",
         label: "Окончание действия",
         type: "date",
         required: true,
@@ -391,7 +388,7 @@ export const resources: Record<string, Resource> = {
     title: "Журнал действий",
     singular: "Действие",
     admin: true,
-    columns: ["createdAt", "actor", "action", "entity", "entityId"],
+    columns: ["createdAt", "userEmail", "action", "entityType", "entityId"],
     fields: [],
     readonly: true,
   },
@@ -399,7 +396,7 @@ export const resources: Record<string, Resource> = {
 
 export const extraFields: Record<string, Field[]> = {
   stages: [
-    { key: "order", label: "Порядок", type: "number", required: true },
+    { key: "order", label: "Номер этапа", type: "number", required: true },
     { key: "description", label: "Описание", type: "textarea" },
     {
       key: "plannedHours",
@@ -409,6 +406,19 @@ export const extraFields: Record<string, Field[]> = {
     },
     { key: "plannedStart", label: "Начало", type: "date", required: true },
     { key: "plannedEnd", label: "Окончание", type: "date", required: true },
+    reference("teacherId", "Преподаватель этапа", "teachers", false),
+    {
+      key: "groupIds",
+      label: "Группы этапа",
+      reference: "groups",
+      type: "multiselect",
+    },
+    {
+      key: "studentIds",
+      label: "Отдельные студенты",
+      reference: "students",
+      type: "multiselect",
+    },
   ],
   participants: [
     reference("studentId", "Студент", "students"),
@@ -468,6 +478,10 @@ export const columnLabels: Record<string, string> = {
   printStatus: "Печать",
   startDate: "Начало",
   endDate: "Окончание",
+  validFrom: "Действует с",
+  validTo: "Действует до",
+  userEmail: "Сотрудник",
+  entityType: "Объект",
   plannedStart: "Начало",
   plannedEnd: "Окончание",
   dueDate: "Срок сдачи",
@@ -519,7 +533,8 @@ export const columnLabels: Record<string, string> = {
   stageOrder: "Этап",
   externalSupervisorName: "Руководитель от организации",
   notes: "Примечание",
-  fullName: "Полное наименование",
+  fullName: "ФИО",
+  practiceName: "Практика",
   shortName: "Краткое наименование",
   legalForm: "Правовая форма",
   legalFormGenitive: "Правовая форма (род. п.)",
@@ -546,7 +561,6 @@ export const columnLabels: Record<string, string> = {
   vk: "ВКонтакте",
   collegeType: "Тип колледжа",
   groupName: "Группа",
-  practiceName: "Практика",
   organizationName: "Организация",
   progressPercent: "Прогресс, %",
   studentName: "Студент",
