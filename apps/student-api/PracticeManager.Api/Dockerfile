@@ -21,11 +21,11 @@ COPY --from=build /app/publish .
 COPY templates /app/templates
 RUN mkdir -p /app/Storage/documents
 
-ENV ASPNETCORE_URLS=http://+:8080 \
+ENV ASPNETCORE_URLS=http://+:35068 \
     ASPNETCORE_ENVIRONMENT=Production \
     DOTNET_NOLOGO=1 \
     Storage__Root=/app/Storage/documents \
     Templates__Root=/app/templates
 
-EXPOSE 8080
+EXPOSE 35068
 ENTRYPOINT ["dotnet", "PracticeManager.Api.dll"]

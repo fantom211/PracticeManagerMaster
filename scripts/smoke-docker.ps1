@@ -11,9 +11,9 @@ function EnvOr([string]$name, [string]$fallback) {
   return $fallback
 }
 
-$portal      = EnvOr 'PORTAL_URL' 'http://localhost:3000'
-$studentApi  = EnvOr 'STUDENT_API_URL' 'http://localhost:5080'
-$staffApi    = EnvOr 'STAFF_API_URL' 'http://localhost:5081'
+$portal      = EnvOr 'PORTAL_URL' 'http://localhost:35067'
+$studentApi  = EnvOr 'STUDENT_API_URL' 'http://localhost:35068'
+$staffApi    = EnvOr 'STAFF_API_URL' 'http://localhost:35069'
 $teacherMail = EnvOr 'DEMO_TEACHER_EMAIL' 'teacher@example.com'
 $teacherPass = EnvOr 'DEMO_TEACHER_PASSWORD' 'Teacher123!'
 $adminMail   = EnvOr 'DEMO_ADMIN_EMAIL' 'admin@example.com'

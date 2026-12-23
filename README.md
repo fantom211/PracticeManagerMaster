@@ -30,9 +30,9 @@ docker compose up --build -d
 ```
 
 Сервисы по умолчанию:
-- `portal-web` (единый frontend): http://localhost:3000 (студент), http://localhost:3000/staff (сотрудник)
-- `student-api`: http://localhost:5080
-- `staff-api`: http://localhost:5081
+- `portal-web` (единый frontend): http://localhost:35067 (студент), http://localhost:35067/staff (сотрудник)
+- `student-api`: http://localhost:35068
+- `staff-api`: http://localhost:35069
 - `db` - один PostgreSQL на оба backend
 
 Демо-вход staff: `teacher@example.com / Teacher123!`, `admin@example.com / Admin123!`.
@@ -46,8 +46,8 @@ Mock-режим удалён: все страницы и действия исп
 
 ## Проверка обмена данными
 
-1. Открыть студента: http://localhost:3000/documents
-2. Открыть кабинет преподавателя: http://localhost:3000/staff/login, войти `teacher@example.com / Teacher123!`.
+1. Открыть студента: http://localhost:35067/documents
+2. Открыть кабинет преподавателя: http://localhost:35067/staff/login, войти `teacher@example.com / Teacher123!`.
 3. Принять/вернуть документ студента в кабинете преподавателя.
 4. Обновить страницу документов студента - статус, версия и комментарий совпадают.
 5. Загрузить и отправить документ в кабинете студента.

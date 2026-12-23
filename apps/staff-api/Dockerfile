@@ -19,12 +19,12 @@ WORKDIR /app
 COPY --from=build /out/ ./
 COPY templates/ /app/templates/
 ENV ASPNETCORE_ENVIRONMENT=Production \
-    ASPNETCORE_URLS=http://+:8080 \
-    urls=http://+:8080 \
+    ASPNETCORE_URLS=http://+:35069 \
+    urls=http://+:35069 \
     Storage__Root=/app/storage \
     Templates__Root=/app/templates
 RUN mkdir -p /app/storage /app/logs && chown -R app:app /app
 USER app
-EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 CMD curl -fsS http://127.0.0.1:8080/ready || exit 1
+EXPOSE 35069
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 CMD curl -fsS http://127.0.0.1:35069/ready || exit 1
 ENTRYPOINT ["dotnet", "PracticeManager.Staff.Api.dll"]

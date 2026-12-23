@@ -25,21 +25,21 @@
       dockerfile: Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_URLS: http://+:8080
-      urls: http://+:8080
+      ASPNETCORE_URLS: http://+:35069
+      urls: http://+:35069
       ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
       Database__MigrateOnStartup: "true"
       Jwt__Key: ${STAFF_JWT_KEY:-development-only-key-change-me-1234567890}
       Storage__Root: /app/storage
       Templates__Root: /app/templates
-      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-3000}"
+      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-35067}"
       Cors__AllowedOrigins__1: "http://localhost:${STAFF_TEACHER_WEB_PORT:-3001}"
       Cors__AllowedOrigins__2: "http://localhost:${STAFF_ACADEMIC_WEB_PORT:-3100}"
-      Integrations__Student__BaseUrl: ${STUDENT_API_INTERNAL_URL:-http://student-api:8080/}
+      Integrations__Student__BaseUrl: ${STUDENT_API_INTERNAL_URL:-http://student-api:35068/}
       Integrations__Student__BearerToken: ${STUDENT_EVENT_TOKEN:-}
       Integrations__Student__FileBearerToken: ${STUDENT_FILE_TOKEN:-}
     ports:
-      - "${STAFF_API_PORT:-5081}:8080"
+      - "${STAFF_API_PORT:-35069}:35069"
     volumes:
       - storage:/app/storage
       - staff_logs:/app/logs
@@ -47,7 +47,7 @@
       db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/ready"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:35069/ready"]
       interval: 10s
       timeout: 5s
       retries: 18
@@ -60,19 +60,19 @@
       dockerfile: apps/student-api/PracticeManager.Api/Dockerfile
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_URLS: http://+:35068
       ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
       # Shared schema: staff owns migrations/seed; student maps to the same tables.
       Database__Mode: shared
       Demo__StudentId: "${DEMO_STUDENT_ID:-00000000-0000-0000-0000-000000000071}"
       Storage__Root: /app/storage
       Templates__Root: /app/templates
-      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-3000}"
+      Cors__AllowedOrigins__0: "http://localhost:${PORTAL_WEB_PORT:-35067}"
       ExternalApis__Academic__Mode: Stub
       ExternalApis__Teacher__Mode: Stub
       IntegrationStubs__Enabled: "false"
     ports:
-      - "${STUDENT_API_PORT:-5080}:8080"
+      - "${STUDENT_API_PORT:-35068}:35068"
     volumes:
       - storage:/app/storage
     depends_on:
@@ -81,7 +81,7 @@
       staff-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:35068/health"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -95,16 +95,16 @@
     build:
       context: ./apps/student-web
       args:
-        BACKEND_URL: http://student-api:8080
+        BACKEND_URL: http://student-api:35068
     environment:
-      BACKEND_URL: http://student-api:8080
+      BACKEND_URL: http://student-api:35068
       STAFF_FRONTEND_API_MODE: "${STAFF_FRONTEND_API_MODE:-http}"
-      STAFF_BACKEND_URL: "${STAFF_BACKEND_URL:-http://staff-api:8080}"
-      PORT: "3000"
+      STAFF_BACKEND_URL: "${STAFF_BACKEND_URL:-http://staff-api:35069}"
+      PORT: "35067"
       HOSTNAME: "0.0.0.0"
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${PORTAL_WEB_PORT:-3000}:3000"
+      - "${PORTAL_WEB_PORT:-35067}:35067"
     volumes:
       - portal_web_cache:/app/.next/cache
     depends_on:
@@ -113,7 +113,7 @@
       staff-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/practice').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:35067/practice').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 12
