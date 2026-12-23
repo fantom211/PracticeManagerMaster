@@ -1,24 +1,9 @@
 ﻿services:
-  # =============================================================== shared database
-  # Both backends work with the same PostgreSQL database.
-  # The staff API owns the schema and migrations; the student API maps onto it
-  # and never creates or seeds shared tables.
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-practice_portal}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB:-practice_portal}"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-    restart: unless-stopped
-
   # =============================================================== backends
+  # Both backends use the PostgreSQL server running on the host (port 5432).
+  # Compose no longer starts a database container. On startup staff-api applies
+  # all EF Core migrations and seeds the demo data; student-api waits for that
+  # shared schema and maps onto the same tables.
   staff-api:
     build:
       context: ./apps/staff-api
@@ -27,7 +12,7 @@
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:35069
       urls: http://+:35069
-      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
+      ConnectionStrings__Default: "Host=${POSTGRES_HOST:-host.docker.internal};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
       Database__MigrateOnStartup: "true"
       Jwt__Key: ${STAFF_JWT_KEY:-development-only-key-change-me-1234567890}
       Storage__Root: /app/storage
@@ -38,14 +23,13 @@
       Integrations__Student__BaseUrl: ${STUDENT_API_INTERNAL_URL:-http://student-api:35068/}
       Integrations__Student__BearerToken: ${STUDENT_EVENT_TOKEN:-}
       Integrations__Student__FileBearerToken: ${STUDENT_FILE_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${STAFF_API_PORT:-35069}:35069"
     volumes:
       - storage:/app/storage
       - staff_logs:/app/logs
-    depends_on:
-      db:
-        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:35069/ready"]
       interval: 10s
@@ -61,7 +45,7 @@
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:35068
-      ConnectionStrings__Default: "Host=db;Port=5432;Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
+      ConnectionStrings__Default: "Host=${POSTGRES_HOST:-host.docker.internal};Port=${POSTGRES_PORT:-5432};Database=${POSTGRES_DB:-practice_portal};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
       # Shared schema: staff owns migrations/seed; student maps to the same tables.
       Database__Mode: shared
       Demo__StudentId: "${DEMO_STUDENT_ID:-00000000-0000-0000-0000-000000000071}"
@@ -71,13 +55,13 @@
       ExternalApis__Academic__Mode: Stub
       ExternalApis__Teacher__Mode: Stub
       IntegrationStubs__Enabled: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${STUDENT_API_PORT:-35068}:35068"
     volumes:
       - storage:/app/storage
     depends_on:
-      db:
-        condition: service_healthy
       staff-api:
         condition: service_healthy
     healthcheck:
@@ -125,7 +109,6 @@
   # apps/staff-academic-web but are no longer part of the production stack.
 
 volumes:
-  pgdata:
   storage:
   staff_logs:
   portal_web_cache:
