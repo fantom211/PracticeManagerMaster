@@ -1,6 +1,6 @@
 # Staff API — учебная часть практики
 
-Backend-only сервис учебной части на ASP.NET Core 8. Сервис использует общую с другими подсистемами базу PostgreSQL `practice_portal`, но владеет своей схемой и миграциями. Фронтенда, PDF, почты, push-уведомлений и личного кабинета организаций в этом репозитории нет.
+Backend-only сервис учебной части на ASP.NET Core 8. Сервис использует общую с другими подсистемами базу PostgreSQL `academytop`, но владеет своей схемой и миграциями. Фронтенда, PDF, почты, push-уведомлений и личного кабинета организаций в этом репозитории нет.
 
 Фактический рабочий каталог: `E:\hiu\ychet_praktick\asp`. В задании был указан другой путь (`C:\Users\user\Documents\Проект по умолчанию\staff-backend`); расхождение зафиксировано в итоговом отчёте.
 
@@ -23,7 +23,7 @@ Backend-only сервис учебной части на ASP.NET Core 8. Сер�
 ## Требования
 
 - .NET SDK 8.0.x (проверено на 8.0.428). Более новые SDK сами по себе не гарантируют targeting pack `net8.0`.
-- PostgreSQL 16. Локальный экземпляр в Development-конфигурации: `localhost:5432`, `postgres/postgres`, база `practice_portal`.
+- PostgreSQL 16. Локальный экземпляр в Development-конфигурации: `localhost:5432`, `postgres/postgres`, база `academytop`.
 - Docker — только для Testcontainers. Если daemon недоступен, интеграционные тесты автоматически создают временную базу в локальном PostgreSQL.
 
 Поднять базу через Docker:
@@ -66,7 +66,7 @@ API слушает `http://localhost:5081`:
 
 | Ключ | Назначение |
 |---|---|
-| `ConnectionStrings:Default` | Строка подключения к `practice_portal` |
+| `ConnectionStrings:Default` | Строка подключения к `academytop` |
 | `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:LifetimeHours` | Параметры JWT; ключ не короче 32 символов |
 | `Storage:Root` | Каталог файлов (`contracts`, `documents`, `imports`, `tmp`) |
 | `Templates:Root` | Каталог DOCX-шаблонов |
@@ -90,7 +90,7 @@ $env:STAFF_TEST_DB_USER='postgres'
 $env:STAFF_TEST_DB_PASSWORD='postgres'
 ```
 
-Интеграционные тесты создают отдельную базу и удаляют её после завершения; демо-база `practice_portal` не изменяется.
+Интеграционные тесты создают отдельную базу и удаляют её после завершения; демо-база `academytop` не изменяется.
 
 ## Инструменты шаблонов
 

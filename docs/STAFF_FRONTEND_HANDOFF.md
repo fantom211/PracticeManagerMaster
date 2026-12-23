@@ -6,7 +6,7 @@
 
 ## Общая база данных (обновление 09.12.2026)
 
-Docker-стек теперь использует один PostgreSQL `practice_portal` для обоих backend:
+Docker-стек теперь использует один PostgreSQL `academytop` для обоих backend:
 
 - `staff-api` — владелец схемы и миграций, заполняет демо-данные.
 - `student-api` запускается с `Database__Mode=shared`: не применяет собственные миграции

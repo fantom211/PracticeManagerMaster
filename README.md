@@ -12,7 +12,7 @@
 
 ## Одна база данных
 
-Оба backend-сервиса работают с одним внешним PostgreSQL на хосте (порт `5432`, база `practice_portal`).
+Оба backend-сервиса работают с одним внешним PostgreSQL на хосте (порт `5432`, база `academytop`).
 Контейнер базы данных в Docker Compose не запускается; адрес и доступы задаются переменными
 `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (см. `.env.example`).
 

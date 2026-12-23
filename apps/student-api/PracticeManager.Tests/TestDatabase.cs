@@ -12,7 +12,7 @@ namespace PracticeManager.Tests;
 public static class TestDatabase
 {
     public const string DefaultConnectionString =
-        "Host=127.0.0.1;Port=5433;Database=practice_portal;Username=postgres;Password=postgres";
+        "Host=127.0.0.1;Port=5433;Database=academytop;Username=postgres;Password=postgres";
 
     public const string RequiredMigration = "20261121222210_DocumentSoftDeleteAndTeacherComments";
 

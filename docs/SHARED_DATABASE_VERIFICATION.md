@@ -4,7 +4,7 @@
 
 ## Схема
 
-- PostgreSQL: один контейнер `db`, база `practice_portal`.
+- PostgreSQL: один контейнер `db`, база `academytop`.
 - `staff-api` — владелец схемы, миграций и демо-данных.
 - `student-api` — `Database__Mode=shared`, читает/пишет те же таблицы.
 - Общий volume `storage` для файлов версий документов.
